@@ -141,6 +141,7 @@ def build_parser():
     p = sub.add_parser("pair", parents=[c], help="Approve the plugin that is waiting (normal first-run path), or print a one-time code to type in the plugin.")
     p.add_argument("--approve", action="store_true", help="Approve the one plugin window that is waiting for approval.")
     p.add_argument("--file", help="With --approve: only the waiting plugin whose file name contains this.")
+    p.add_argument("--confirm", help="Confirmation code the user reads from the plugin window. Required to approve.")
     p.add_argument("--code", action="store_true", help="Print a one-time 6-digit code instead (fallback: type it into the plugin's expanded panel).")
     sub.add_parser("status", parents=[c], help="Daemon and plugin connection state.")
     sub.add_parser("stop", parents=[c], help="Stop the background daemon.")
@@ -281,7 +282,7 @@ def add_pending_hint(res, args):
     except (pb.BridgeError, urllib.error.URLError, OSError):
         return res
     if waiting:
-        res = dict(res, pending=waiting, hint="A Flue Bridge window is waiting for approval. Run `figma_bridge.py pair --approve` (add --file NAME if several), then retry.")
+        res = dict(res, pending=waiting, hint="A Flue Bridge window is waiting for approval. Ask the user for the confirmation code shown in that window, run `figma_bridge.py pair --confirm CODE`, then retry.")
     return res
 
 
@@ -339,10 +340,12 @@ def main(argv=None):
                         res["next"] = "In Figma: Plugins > Development > Flue Bridge, click the dot to expand the window, enter this code. It works once and expires."
                     return ok(res) if res.get("ok") else fail(res)
                 # Default: approve the plugin that is waiting; if none is, say how to get it there.
-                res = pb.admin(APP, SESSION, "/approve", port=args.port, body=drop_none({"file": args.file}))
+                res = pb.admin(APP, SESSION, "/approve", port=args.port, body=drop_none({"file": args.file, "confirm": args.confirm}))
                 if res.get("ok"):
                     res["next"] = "Approved. The plugin window should turn green within a second; try `ctx`."
                     return ok(res)
+                if res.get("code") in ("CONFIRM_REQUIRED", "BAD_CONFIRM"):
+                    res["hint"] = "The code is shown only in the Flue Bridge window in Figma. Ask the user to read it to you."
                 if res.get("code") == "NO_PENDING":
                     res["hint"] = "Ask the user to open Plugins > Development > Flue Bridge in the file; the window then waits for approval. Run this again."
                 return fail(res)
@@ -351,7 +354,7 @@ def main(argv=None):
                 if res.get("ok"):
                     res["plugin"] = "connected" if res.get("clients") else "not connected"
                     if res.get("pending") and not res.get("clients"):
-                        res["hint"] = "A plugin window is waiting for approval: run `figma_bridge.py pair --approve`."
+                        res["hint"] = "A plugin window is waiting for approval: ask the user for the code shown in it and run `figma_bridge.py pair --confirm CODE`."
                     elif not res.get("clients"):
                         res["hint"] = pb.NOT_CONNECTED_HINT
                 return ok(res) if res.get("ok") else fail(res)

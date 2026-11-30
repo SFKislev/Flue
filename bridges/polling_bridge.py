@@ -236,8 +236,11 @@ class Daemon:
             self._expire_pending()
             if cid not in self.pending and len(self.pending) >= PENDING_MAX:
                 raise BridgeError(429, "TOO_MANY_REQUESTS", "Too many pairing requests waiting.")
-            entry = self.pending.setdefault(cid, {"approved": False})
+            # The confirmation code is shown only in the plugin window. The agent must be told it by the
+            # user to approve, so a request filed by some other local process cannot be approved by mistake.
+            entry = self.pending.setdefault(cid, {"approved": False, "confirm": f"{secrets.randbelow(10**4):04d}"})
             entry.update(file=str(file or "")[:200], editor=str(editor or "")[:20], ts=time.time())
+            return entry["confirm"]
 
     def pair_status(self, cid):
         """Plugin side: pending | approved (with the token, delivered once) | none."""
@@ -249,10 +252,10 @@ class Daemon:
             if entry["approved"]:
                 del self.pending[cid]
                 return {"state": "approved", "token": self.token}
-            return {"state": "pending"}
+            return {"state": "pending", "confirm": entry["confirm"]}
 
-    def approve(self, file=None, client=None):
-        """Shell side: approve exactly one waiting plugin (by file-name fragment or client id)."""
+    def approve(self, file=None, client=None, confirm=None):
+        """Shell side: approve exactly one waiting plugin, identified by the code its window shows."""
         with self.cond:
             self._expire_pending()
             waiting = [(cid, e) for cid, e in self.pending.items() if not e["approved"]]
@@ -264,8 +267,12 @@ class Daemon:
                 waiting = [(cid, e) for cid, e in waiting if needle in e["file"].lower()]
             if not waiting:
                 raise BridgeError(404, "NO_PENDING", "No plugin is waiting for approval. Ask the user to open Flue Bridge in Figma.", pending=listing)
-            if len(waiting) > 1:
-                raise BridgeError(409, "MULTIPLE_PENDING", "More than one plugin is waiting; pass --file <name>.", pending=listing)
+            given = "".join(ch for ch in str(confirm or "") if ch.isdigit())
+            if not given:
+                raise BridgeError(400, "CONFIRM_REQUIRED", "Ask the user for the confirmation code shown in the Flue Bridge window and pass it as --confirm <code>.", pending=listing)
+            waiting = [(cid, e) for cid, e in waiting if hmac.compare_digest(given, e["confirm"])]
+            if not waiting:
+                raise BridgeError(403, "BAD_CONFIRM", "No waiting plugin shows that confirmation code. Check the code in the plugin window; do not approve a window the user cannot see.", pending=listing)
             cid, entry = waiting[0]
             entry["approved"] = True
             entry["ts"] = time.time()
@@ -466,12 +473,12 @@ def make_handler(daemon):
                 if path == "/pair-request":
                     self._guard(False)
                     body = self._body()
-                    daemon.request_pairing(str(body.get("client", "")), body.get("file"), body.get("editor"))
-                    return self._send(200, {"ok": True, "state": "pending"})
+                    confirm = daemon.request_pairing(str(body.get("client", "")), body.get("file"), body.get("editor"))
+                    return self._send(200, {"ok": True, "state": "pending", "confirm": confirm})
                 self._guard(True)
                 if path == "/approve":
                     body = self._body()
-                    return self._send(200, {"ok": True, **daemon.approve(body.get("file"), body.get("client"))})
+                    return self._send(200, {"ok": True, **daemon.approve(body.get("file"), body.get("client"), body.get("confirm"))})
                 if path == "/pairing":
                     code, ttl = daemon.new_pairing()
                     return self._send(200, {"ok": True, "code": code, "expiresInS": ttl})
