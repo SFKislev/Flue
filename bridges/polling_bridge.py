@@ -454,7 +454,10 @@ def make_handler(daemon):
                             info = json.loads(raw)
                         except ValueError:
                             info = None
-                    job = daemon.poll(q.get("client", [""])[0] or "anon", q.get("file", [""])[0], q.get("editor", [""])[0], info)
+                    cid = q.get("client", [""])[0]
+                    if not cid or len(cid) > 64:
+                        raise BridgeError(400, "BAD_REQUEST", "Missing client id.")
+                    job = daemon.poll(cid, q.get("file", [""])[0], q.get("editor", [""])[0], info)
                     if job is None:
                         return self._send(204)
                     return self._send(200, {"jid": job.jid, "job": job.payload})
