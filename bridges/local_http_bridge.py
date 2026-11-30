@@ -6,6 +6,10 @@ import urllib.error
 import urllib.request
 
 
+# Loopback traffic must never go through HTTP(S)_PROXY: the proxy would see the bridge token and script.
+LOCAL_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
 def default_session_file(session_name):
     """Return the user-scoped session file used by local HTTP bridge panels."""
     return os.path.join(
@@ -86,7 +90,7 @@ def run_bridge(*, app_name, session_name, script_name="ExtendScript", recovery_h
             method="POST",
         )
 
-        with urllib.request.urlopen(request, timeout=30) as response:
+        with LOCAL_OPENER.open(request, timeout=30) as response:
             print(response.read().decode("utf-8"))
             return 0
     except FileNotFoundError:
