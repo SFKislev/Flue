@@ -42,7 +42,7 @@ from urllib.parse import parse_qs, urlparse
 if __package__ in (None, ""):  # run directly as the daemon entry point
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from bridges.local_http_bridge import default_session_file  # noqa: E402
+from bridges.local_http_bridge import LOCAL_OPENER, default_session_file  # noqa: E402
 
 PROTOCOL = 1
 DEFAULT_PORT = 47821
@@ -236,8 +236,11 @@ class Daemon:
             self._expire_pending()
             if cid not in self.pending and len(self.pending) >= PENDING_MAX:
                 raise BridgeError(429, "TOO_MANY_REQUESTS", "Too many pairing requests waiting.")
-            entry = self.pending.setdefault(cid, {"approved": False})
+            # The confirmation code is shown only in the plugin window. The agent must be told it by the
+            # user to approve, so a request filed by some other local process cannot be approved by mistake.
+            entry = self.pending.setdefault(cid, {"approved": False, "confirm": f"{secrets.randbelow(10**4):04d}"})
             entry.update(file=str(file or "")[:200], editor=str(editor or "")[:20], ts=time.time())
+            return entry["confirm"]
 
     def pair_status(self, cid):
         """Plugin side: pending | approved (with the token, delivered once) | none."""
@@ -249,10 +252,10 @@ class Daemon:
             if entry["approved"]:
                 del self.pending[cid]
                 return {"state": "approved", "token": self.token}
-            return {"state": "pending"}
+            return {"state": "pending", "confirm": entry["confirm"]}
 
-    def approve(self, file=None, client=None):
-        """Shell side: approve exactly one waiting plugin (by file-name fragment or client id)."""
+    def approve(self, file=None, client=None, confirm=None):
+        """Shell side: approve exactly one waiting plugin, identified by the code its window shows."""
         with self.cond:
             self._expire_pending()
             waiting = [(cid, e) for cid, e in self.pending.items() if not e["approved"]]
@@ -264,8 +267,12 @@ class Daemon:
                 waiting = [(cid, e) for cid, e in waiting if needle in e["file"].lower()]
             if not waiting:
                 raise BridgeError(404, "NO_PENDING", "No plugin is waiting for approval. Ask the user to open Flue Bridge in Figma.", pending=listing)
-            if len(waiting) > 1:
-                raise BridgeError(409, "MULTIPLE_PENDING", "More than one plugin is waiting; pass --file <name>.", pending=listing)
+            given = "".join(ch for ch in str(confirm or "") if ch.isdigit())
+            if not given:
+                raise BridgeError(400, "CONFIRM_REQUIRED", "Ask the user for the confirmation code shown in the Flue Bridge window and pass it as --confirm <code>.", pending=listing)
+            waiting = [(cid, e) for cid, e in waiting if hmac.compare_digest(given, e["confirm"])]
+            if not waiting:
+                raise BridgeError(403, "BAD_CONFIRM", "No waiting plugin shows that confirmation code. Check the code in the plugin window; do not approve a window the user cannot see.", pending=listing)
             cid, entry = waiting[0]
             entry["approved"] = True
             entry["ts"] = time.time()
@@ -306,7 +313,7 @@ class Daemon:
                 client.busy_until = 0.0
                 client.last_seen = time.time()
             job = self.jobs.get(jid)
-            if job and job.state == "running":
+            if job and job.state == "running" and job.client_id == cid:
                 job.res = res
                 job.state = "done"
                 job.event.set()
@@ -322,6 +329,7 @@ class Daemon:
         finished = job.event.wait(timeout)
         with self.cond:
             self.jobs.pop(job.jid, None)
+            finished = finished or job.state == "done"  # may have completed between the wait timing out and taking the lock
             if not finished:
                 job.state = "abandoned"
                 raise BridgeError(
@@ -446,7 +454,10 @@ def make_handler(daemon):
                             info = json.loads(raw)
                         except ValueError:
                             info = None
-                    job = daemon.poll(q.get("client", [""])[0] or "anon", q.get("file", [""])[0], q.get("editor", [""])[0], info)
+                    cid = q.get("client", [""])[0]
+                    if not cid or len(cid) > 64:
+                        raise BridgeError(400, "BAD_REQUEST", "Missing client id.")
+                    job = daemon.poll(cid, q.get("file", [""])[0], q.get("editor", [""])[0], info)
                     if job is None:
                         return self._send(204)
                     return self._send(200, {"jid": job.jid, "job": job.payload})
@@ -465,12 +476,12 @@ def make_handler(daemon):
                 if path == "/pair-request":
                     self._guard(False)
                     body = self._body()
-                    daemon.request_pairing(str(body.get("client", "")), body.get("file"), body.get("editor"))
-                    return self._send(200, {"ok": True, "state": "pending"})
+                    confirm = daemon.request_pairing(str(body.get("client", "")), body.get("file"), body.get("editor"))
+                    return self._send(200, {"ok": True, "state": "pending", "confirm": confirm})
                 self._guard(True)
                 if path == "/approve":
                     body = self._body()
-                    return self._send(200, {"ok": True, **daemon.approve(body.get("file"), body.get("client"))})
+                    return self._send(200, {"ok": True, **daemon.approve(body.get("file"), body.get("client"), body.get("confirm"))})
                 if path == "/pairing":
                     code, ttl = daemon.new_pairing()
                     return self._send(200, {"ok": True, "code": code, "expiresInS": ttl})
@@ -483,7 +494,12 @@ def make_handler(daemon):
                     job = body.get("job")
                     if not isinstance(job, dict) or not job.get("op"):
                         raise BridgeError(400, "BAD_REQUEST", "Missing job.op.")
-                    timeout = float(body.get("timeout") or 60)
+                    try:
+                        timeout = float(body.get("timeout") or 60)
+                    except (TypeError, ValueError):
+                        timeout = float("nan")
+                    if not 0 < timeout < 3600:
+                        raise BridgeError(400, "BAD_REQUEST", "timeout must be between 0 and 3600 seconds.")
                     done = daemon.submit(job, body.get("client"), timeout)
                     max_chars = body.get("maxChars", DEFAULT_MAX_CHARS)
                     shaped = shape_result(done.res, daemon.out, done.jid, max_chars, body.get("out"))
@@ -578,7 +594,7 @@ def http_json(method, url, body=None, token=None, timeout=30):
     data = json.dumps(body).encode("utf-8") if body is not None else None
     request = urllib.request.Request(url, data=data, headers=headers, method=method)
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
+        with LOCAL_OPENER.open(request, timeout=timeout) as response:
             status, raw = response.status, response.read()
     except urllib.error.HTTPError as exc:
         status, raw = exc.code, exc.read()

@@ -211,20 +211,29 @@ class E2E(unittest.TestCase):
         # web pages cannot file requests; the plugin iframe (Origin: null) can
         status, _, _ = self.raw("POST", "/pair-request", {**hdr, "Origin": "https://evil.example"}, json.dumps({"client": "c-x", "file": "X"}).encode())
         self.assertEqual(status, 403)
-        status, _, _ = self.raw("POST", "/pair-request", {**hdr, "Origin": "null"}, json.dumps({"client": "c-new", "file": "Game.fig"}).encode())
+        status, _, text = self.raw("POST", "/pair-request", {**hdr, "Origin": "null"}, json.dumps({"client": "c-new", "file": "Game.fig"}).encode())
         self.assertEqual(status, 200)
-        self.assertEqual(json.loads(self.raw("GET", "/pair-status?client=c-new", {"Origin": "null"})[2])["state"], "pending")
+        confirm_new = json.loads(text)["confirm"]
+        self.assertRegex(confirm_new, r"^\d{4}$")
+        pending = json.loads(self.raw("GET", "/pair-status?client=c-new", {"Origin": "null"})[2])
+        self.assertEqual((pending["state"], pending["confirm"]), ("pending", confirm_new))
         # an unknown client never gets a token
         self.assertEqual(json.loads(self.raw("GET", "/pair-status?client=guess", {"Origin": "null"})[2])["state"], "none")
         _, st, _ = self.cli("status")
         self.assertEqual(st["pending"][0]["file"], "Game.fig")
+        self.assertNotIn(confirm_new, json.dumps(st))  # the code is never shown to the agent
         # wrong file name does not approve; a second waiting plugin makes a bare approve ambiguous
-        code, _, err = self.cli("pair", "--file", "nope")
+        code, _, err = self.cli("pair", "--file", "nope", "--confirm", confirm_new)
         self.assertEqual(err["code"], "NO_PENDING")
-        self.raw("POST", "/pair-request", {**hdr, "Origin": "null"}, json.dumps({"client": "c-two", "file": "Other.fig"}).encode())
+        # approving without the code the user reads from the plugin window is refused
         code, _, err = self.cli("pair")
-        self.assertEqual(err["code"], "MULTIPLE_PENDING")
-        code, out, _ = self.cli("pair", "--file", "Game")
+        self.assertEqual(err["code"], "CONFIRM_REQUIRED")
+        wrong = f"{(int(confirm_new) + 1) % 10000:04d}"
+        code, _, err = self.cli("pair", "--confirm", wrong)
+        self.assertEqual(err["code"], "BAD_CONFIRM")
+        status, _, text = self.raw("POST", "/pair-request", {**hdr, "Origin": "null"}, json.dumps({"client": "c-two", "file": "Other.fig"}).encode())
+        confirm_two = json.loads(text)["confirm"]
+        code, out, _ = self.cli("pair", "--confirm", confirm_new)
         self.assertEqual(code, 0)
         self.assertEqual(out["file"], "Game.fig")
         body = json.loads(self.raw("GET", "/pair-status?client=c-new", {"Origin": "null"})[2])
@@ -232,10 +241,10 @@ class E2E(unittest.TestCase):
         self.assertEqual(body["token"], pb.read_session("figma")["token"])
         # the token is handed over once
         self.assertEqual(json.loads(self.raw("GET", "/pair-status?client=c-new", {"Origin": "null"})[2])["state"], "none")
-        code, _, err = self.cli("pair", "--file", "Game")
+        code, _, err = self.cli("pair", "--file", "Game", "--confirm", confirm_new)
         self.assertEqual(err["code"], "NO_PENDING")
         # leave no pending request behind for the other tests
-        self.cli("pair", "--file", "Other")
+        self.cli("pair", "--confirm", confirm_two)
         self.raw("GET", "/pair-status?client=c-two", {"Origin": "null"})
 
     def test_04_pairing_locks_after_too_many_wrong_codes(self):

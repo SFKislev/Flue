@@ -91,8 +91,8 @@ Prefer small steps and look at `shot` for visual work. Read `shared/coexistence.
 ## Connection recovery
 
 - `PLUGIN_NOT_CONNECTED`: ask the user to open the file and run Plugins > Development > Flue Bridge, and keep it open.
-- Window says "Waiting for agent…" (first run, or after `BAD_TOKEN`): run `FB pair` (approves the one waiting window; `--file NAME` if
-  several). Errors carry a `pending` list and this hint automatically. Fallback: `FB pair --code`, user types it in the expanded window.
+- Window says "Waiting for agent…" (first run, or after `BAD_TOKEN`): ask the user for the confirmation code shown in the window, then run `FB pair --confirm CODE`
+  (`--file NAME` optional). Errors carry a `pending` list and this hint automatically. Fallback: `FB pair --code`, user types it in the expanded window.
 - Plugin not installed: Figma **desktop app** > Plugins > Development > Import plugin from manifest... >
   `adapters/figma_adapter/plugin/manifest.json` (path from `flue where`).
 - The plugin is a tiny bar (green dot = connected, an amber "combobulating…" while it works). Click it for details. If the user closes it, the
