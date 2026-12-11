@@ -15,7 +15,7 @@ posts the result back. The agent never sees any of that: it runs a command and r
 1. Figma **desktop app**, open any design file.
 2. Plugins > Development > Import plugin from manifest... and pick `plugin/manifest.json` from this folder.
 3. Run Plugins > Development > Flue Bridge and keep its window open while the agent works.
-4. The window shows "Waiting for agent…". `python figma_bridge.py pair` approves it (first run only; nothing to type). Fallback: `pair --code` prints a 6-digit code to type into the expanded window.
+4. The window shows "Waiting for agent…". The window shows a 4-digit confirmation code; tell it to the agent, which runs `python figma_bridge.py pair --confirm CODE` (first run only). Fallback: `pair --code` prints a 6-digit code to type into the expanded window.
 5. `python figma_bridge.py ctx` should return the file, page and selection.
 
 Requires Python 3.10+ (standard library only). No Node or build step is needed to run it.
@@ -35,8 +35,8 @@ Raw JS stays available through `eval` as the escape hatch (feature-detected; see
 
 - Daemon binds `127.0.0.1` only. `Host` must be `127.0.0.1:PORT` or `localhost:PORT`; `Origin` must be absent or `null`
   (the plugin iframe sends `null`), which blocks web pages from talking to it.
-- Pairing: the plugin files a request (`/pair-request`) and the agent approves exactly one waiting window with `pair` (`--file NAME` if
-  several; more than one waiting is refused as ambiguous; requests expire after 2 minutes). `pair --code` is the fallback: a 6-digit
+- Pairing: the plugin files a request (`/pair-request`) and the agent approves the window whose confirmation code (shown only in that window) it is given with `pair --confirm CODE`
+  (so a request filed by another local process cannot be approved by mistake; requests expire after 2 minutes). `pair --code` is the fallback: a 6-digit
   single-use code (5 minutes, 5 tries). Either way the plugin receives a 64-hex token,
   stored in `~/creative-adapters/figma.json` (`%APPDATA%\creative-adapters\figma.json` on Windows, mode 0600 where supported).
   Every call except `/health` and `/pair` needs the `X-Bridge-Token` header.
