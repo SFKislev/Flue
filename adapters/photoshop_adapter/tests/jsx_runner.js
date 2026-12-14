@@ -50,6 +50,7 @@ const options = (kind, init) => function () { this.kind = kind; Object.assign(th
 const sandbox = {
   app, File, ActionDescriptor,
   stringIDToTypeID: (s) => s,
+  charIDToTypeID: (s) => s,
   executeAction(id, desc) {
     log('executeAction', { id, items: desc ? desc.items : null });
     if (id === 'newPlacedLayer') app.activeDocument.activeLayer.kind = 'LayerKind.SMARTOBJECT';

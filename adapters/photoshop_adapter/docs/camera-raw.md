@@ -1,20 +1,33 @@
 # Camera Raw filter via scripting
 
-`camera_raw_bridge.py acr` runs, inside Photoshop:
+`camera_raw_bridge.py acr` runs, inside Photoshop (keys recorded from a live Photoshop 28.0.1):
 
 ```js
 executeAction(stringIDToTypeID("newPlacedLayer"), undefined, DialogModes.NO);      // Smart Object (first call only)
 var d = new ActionDescriptor();
-d.putDouble(stringIDToTypeID("exposure2012"), 0.35);
-d.putInteger(stringIDToTypeID("contrast2012"), 12);
+d.putString(charIDToTypeID("CrVe"), "19.0.1");        // required header
+d.putInteger(charIDToTypeID("PrVN"), 6);
+d.putInteger(charIDToTypeID("PrVe"), 251658240);
+d.putDouble(charIDToTypeID("Ex12"), 0.35);            // Exposure2012 (decimal)
+d.putInteger(charIDToTypeID("Cr12"), 12);             // Contrast2012
 executeAction(stringIDToTypeID("Adobe Camera Raw Filter"), d, DialogModes.NO);
 ```
 
-Descriptor keys are the develop setting names with a lower-case first letter (`Exposure2012` -> `exposure2012`,
-`HueAdjustmentRed` -> `hueAdjustmentRed`, `PostCropVignetteAmount` -> `postCropVignetteAmount`). Exposure and sharpen radius are decimals; everything else is an integer.
+The filter takes 4-character charIDs, **not** develop-setting names (`exposure2012` etc. silently do nothing).
 
-**Status: not verified against a live Photoshop.** The generated ExtendScript is executed by node against a fake Photoshop DOM in `tests/`, which proves
-syntax and control flow but not that Photoshop accepts these keys. The bridge therefore reports mean luminance before and after and warns when tone settings did not move it.
+| Setting | charID | Type |
+|---|---|---|
+| Exposure2012 | `Ex12` | double |
+| Contrast2012 | `Cr12` | integer |
+| Highlights2012 | `Hi12` | integer |
+| Shadows2012 | `Sh12` | integer |
+| Whites2012 | `Wh12` | integer |
+| Blacks2012 | `Bk12` | integer |
+| Vibrance | `Vibr` | integer |
+
+**Status:** these seven were recorded from an Actions-panel recording; `Ex12` (+1.5) was confirmed to brighten a test image (pixel 90 -> 171). Any other setting is
+not applied: `acr` returns it in `unsupported`. To add one, record it the same way (Actions panel > Record > Filter > Camera Raw Filter > Save, then read the
+4-char keys out of the `.atn`, or use ScriptListener) and add it to `ACR_KEYS` in `camera_raw_bridge.py`.
 
 ## If the filter does nothing in a real Photoshop
 
