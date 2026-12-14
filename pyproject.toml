@@ -47,6 +47,8 @@ include-package-data = true
   "inprocess/*",
   "package/**/*",
   "plugin/*",
+  "plugin/**/*",
+  "agents/*.md",
   "recipes/*",
 ]
 
