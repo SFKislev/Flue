@@ -18,13 +18,17 @@ LAYER_TONE = "Flue Tone"
 LAYER_COLOR = "Flue Color"
 LAYER_GRADE = "Flue Grade"
 LAYER_SKIN = "Flue Skin"
+LAYER_FACE = "Flue Face"
+LAYER_BACKGROUND = "Flue Background"
 LAYER_SHARPEN = "Flue Sharpen"
 # `adjust` replaces its own layers and the sharpening layer (a stamp of everything below it, stale once those change).
 # `grade` replaces only its own layer and the sharpening layer. `adjust --clear` removes every Flue layer.
 ADJUST_NAMES = (LAYER_EXPOSURE, LAYER_TONE, LAYER_COLOR, LAYER_SHARPEN)
 GRADE_NAMES = (LAYER_GRADE, LAYER_SHARPEN)
 SKIN_NAMES = (LAYER_SKIN, LAYER_SHARPEN)
-LAYER_NAMES = (LAYER_EXPOSURE, LAYER_TONE, LAYER_COLOR, LAYER_GRADE, LAYER_SKIN, LAYER_SHARPEN)
+FACE_NAMES = (LAYER_FACE, LAYER_SHARPEN)
+BACKGROUND_NAMES = (LAYER_BACKGROUND, LAYER_SHARPEN)
+LAYER_NAMES = (LAYER_EXPOSURE, LAYER_TONE, LAYER_COLOR, LAYER_GRADE, LAYER_SKIN, LAYER_FACE, LAYER_BACKGROUND, LAYER_SHARPEN)
 
 TONE_KEYS = ("Contrast2012", "Highlights2012", "Shadows2012", "Whites2012", "Blacks2012")
 COLOR_KEYS = ("Vibrance", "Saturation")

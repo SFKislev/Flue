@@ -139,6 +139,29 @@ def skin_plan(hue, saturation, lightness, regions):
     return plan
 
 
+FACE_LIFT_LIMIT = 0.7          # stops
+BACKGROUND_DARKEN_LIMIT = 1.0  # stops
+BACKGROUND_FEATHER_FRACTION = 0.45
+
+
+def face_plan(lift, regions):
+    if not regions:
+        raise ValueError("--region is required: give each face as L,T,R,B fractions of the picture, read off the preview.")
+    if lift == 0:
+        raise ValueError("Nothing to do: give --lift, e.g. --lift 0.3 (stops).")
+    if abs(lift) > FACE_LIFT_LIMIT:
+        raise ValueError(f"--lift must be within +/-{FACE_LIFT_LIMIT:g} stops (a subtle lift; faces should not look lit separately).")
+    return {"lift": round(float(lift), 2), "regions": [list(r) for r in regions]}
+
+
+def background_plan(darken, regions):
+    if not regions:
+        raise ValueError("--region is required: give each person or group (head to feet) as L,T,R,B fractions, so the darkening stays off them.")
+    if not 0 < darken <= BACKGROUND_DARKEN_LIMIT:
+        raise ValueError(f"--darken must be above 0 and at most {BACKGROUND_DARKEN_LIMIT:g} stops (subtle: 0.2 to 0.5 is usual).")
+    return {"darken": round(float(darken), 2), "regions": [list(r) for r in regions]}
+
+
 def sharpen_plan(strength, amount, radius, threshold):
     if strength not in SHARPEN_PRESETS:
         raise ValueError("--strength must be light, medium or strong.")
@@ -261,39 +284,57 @@ RUN(function () {{
 """
 
 
-def build_skin(plan, replace, prelude, jsx_literal):
+def build_masked(layer_call, layer_name, names, history_label, plan, replace, invert, feather, prelude, jsx_literal):
+    """One adjustment layer (made by `layer_call`, ExtendScript) masked to elliptical regions of the picture, as one History step.
+    invert=True masks everything EXCEPT the regions."""
     return prelude + adj.JSX_HELPERS + f"""
-var FLUE_SKIN_REMOVED = 0;
-var FLUE_SKIN_PLAN = {jsx_literal(plan)};
-function SKIN_REGIONS(doc, regions) {{
+var FLUE_MASKED_REMOVED = 0;
+var FLUE_MASKED_PLAN = {jsx_literal(plan)};
+function SELECT_REGIONS(doc, regions, featherFraction) {{
   var w = doc.width.as("px"), h = doc.height.as("px");
   for (var i = 0; i < regions.length; i++) {{
     var g = regions[i];
     var cx = (g[0] + g[2]) / 2 * w, cy = (g[1] + g[3]) / 2 * h, rx = (g[2] - g[0]) / 2 * w, ry = (g[3] - g[1]) / 2 * h;
     var pts = [];
     for (var k = 0; k < 24; k++) {{ var a = 2 * Math.PI * k / 24; pts.push([cx + rx * Math.cos(a), cy + ry * Math.sin(a)]); }}
-    var feather = Math.max(1, Math.round(Math.min(rx, ry) * {FEATHER_FRACTION}));
+    var feather = Math.max(1, Math.round(Math.min(rx, ry) * featherFraction));
     doc.selection.select(pts, i === 0 ? SelectionType.REPLACE : SelectionType.EXTEND, feather, true);
   }}
 }}
-function FLUE_SKIN() {{
-  var doc = app.activeDocument, p = FLUE_SKIN_PLAN;
-  FLUE_SKIN_REMOVED = {jsx_literal(bool(replace))} ? REMOVE_FLUE(doc, {jsx_literal(list(adj.SKIN_NAMES))}) : 0;
+function FLUE_MASKED() {{
+  var doc = app.activeDocument, p = FLUE_MASKED_PLAN;
+  FLUE_MASKED_REMOVED = {jsx_literal(bool(replace))} ? REMOVE_FLUE(doc, {jsx_literal(list(names))}) : 0;
   if (doc.layers.length) doc.activeLayer = doc.layers[0];
   doc.selection.deselect();
-  ADJ_HUESAT_SKIN(p.hue, p.saturation, p.lightness, {jsx_literal(adj.LAYER_SKIN)});
+  {layer_call}
   if (p.regions.length) {{
-    SKIN_REGIONS(doc, p.regions);
+    SELECT_REGIONS(doc, p.regions, {feather});
+    {"doc.selection.invert();" if invert else ""}
     MASK_FROM_SELECTION();
     doc.selection.deselect();
   }}
 }}
 RUN(function () {{
   var doc = NEEDDOC();
-  doc.suspendHistory("Flue: skin", "FLUE_SKIN()");
-  return {{ok: true, layer: {jsx_literal(adj.LAYER_SKIN)}, replaced: FLUE_SKIN_REMOVED, masked: FLUE_SKIN_PLAN.regions.length}};
+  doc.suspendHistory({jsx_literal(history_label)}, "FLUE_MASKED()");
+  return {{ok: true, layer: {jsx_literal(layer_name)}, replaced: FLUE_MASKED_REMOVED, masked: FLUE_MASKED_PLAN.regions.length}};
 }});
 """
+
+
+def build_skin(plan, replace, prelude, jsx_literal):
+    call = f"ADJ_HUESAT_SKIN(p.hue, p.saturation, p.lightness, {jsx_literal(adj.LAYER_SKIN)});"
+    return build_masked(call, adj.LAYER_SKIN, adj.SKIN_NAMES, "Flue: skin", plan, replace, False, FEATHER_FRACTION, prelude, jsx_literal)
+
+
+def build_face(plan, replace, prelude, jsx_literal):
+    call = f"ADJ_EXPOSURE(p.lift, {jsx_literal(adj.LAYER_FACE)});"
+    return build_masked(call, adj.LAYER_FACE, adj.FACE_NAMES, "Flue: face lift", plan, replace, False, FEATHER_FRACTION, prelude, jsx_literal)
+
+
+def build_background(plan, replace, prelude, jsx_literal):
+    call = f"ADJ_EXPOSURE(-p.darken, {jsx_literal(adj.LAYER_BACKGROUND)});"
+    return build_masked(call, adj.LAYER_BACKGROUND, adj.BACKGROUND_NAMES, "Flue: background", plan, replace, True, BACKGROUND_FEATHER_FRACTION, prelude, jsx_literal)
 
 
 def build_sharpen(plan, prelude, jsx_literal):

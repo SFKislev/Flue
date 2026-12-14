@@ -35,7 +35,7 @@ import adjustments as adj  # noqa: E402
 import finishing as fin  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
-COMMANDS = ("ctx", "open", "adjust", "crop", "grade", "skin", "sharpen", "acr", "shot", "save-as", "style", "eval")
+COMMANDS = ("ctx", "open", "adjust", "crop", "grade", "skin", "face", "background", "sharpen", "acr", "shot", "save-as", "style", "eval")
 RAW_EXTS = {".cr2", ".cr3", ".crw", ".nef", ".nrw", ".arw", ".srf", ".sr2", ".raf", ".orf", ".rw2", ".rwl", ".pef", ".srw", ".3fr", ".erf",
             ".kdc", ".mrw", ".x3f", ".iiq", ".dcr", ".mef", ".mos"}
 XMP_BEARING_EXTS = {".dng", ".jpg", ".jpeg", ".tif", ".tiff", ".psd", ".psb", ".png", ".webp", ".heic", ".jxl"}
@@ -527,6 +527,14 @@ def build_parser():
     p.add_argument("--saturation", type=float, default=0.0, help="-25 to 25.")
     p.add_argument("--lightness", type=float, default=0.0, help="-15 to 15.")
     p.add_argument("--stack", action="store_true", help="Keep an earlier Flue Skin layer instead of replacing it.")
+    p = sub.add_parser("face", parents=[c], help="Lift (or lower) the exposure of faces only, on a masked Exposure layer \"Flue Face\". Subtle: up to 0.7 stops.")
+    p.add_argument("--region", action="append", metavar="L,T,R,B", required=True, help="Repeatable, required. A face as fractions of the current picture.")
+    p.add_argument("--lift", type=float, required=True, help="Stops, e.g. 0.3. Positive brightens the faces.")
+    p.add_argument("--stack", action="store_true", help="Keep an earlier Flue Face layer instead of replacing it.")
+    p = sub.add_parser("background", parents=[c], help="Darken everything except the people, on a masked Exposure layer \"Flue Background\". Subtle: up to 1 stop.")
+    p.add_argument("--region", action="append", metavar="L,T,R,B", required=True, help="Repeatable, required. A person or group (head to feet) to keep out of the darkening.")
+    p.add_argument("--darken", type=float, required=True, help="Stops, above 0 (0.2 to 0.5 is usual).")
+    p.add_argument("--stack", action="store_true", help="Keep an earlier Flue Background layer instead of replacing it.")
     p = sub.add_parser("sharpen", parents=[c], help="Output sharpening on a stamped copy of the visible image. Run it last, after adjust / grade / crop.")
     p.add_argument("--strength", choices=sorted(fin.SHARPEN_PRESETS), default="medium")
     p.add_argument("--amount", type=float, help="Unsharp Mask amount in percent (overrides the preset).")
@@ -620,6 +628,12 @@ def main(argv=None):
             res = run_jsx(fin.build_skin(plan, not args.stack, JSX_PRELUDE, jsx_literal), args.timeout)
             if res.get("ok") and plan["warnings"]:
                 res["warnings"] = plan["warnings"]
+        elif args.cmd == "face":
+            plan = fin.face_plan(args.lift, fin.parse_regions(args.region))
+            res = run_jsx(fin.build_face(plan, not args.stack, JSX_PRELUDE, jsx_literal), args.timeout)
+        elif args.cmd == "background":
+            plan = fin.background_plan(args.darken, fin.parse_regions(args.region))
+            res = run_jsx(fin.build_background(plan, not args.stack, JSX_PRELUDE, jsx_literal), args.timeout)
         elif args.cmd == "sharpen":
             plan = fin.sharpen_plan(args.strength, args.amount, args.radius, args.threshold)
             res = run_jsx(fin.build_sharpen(plan, JSX_PRELUDE, jsx_literal), args.timeout)

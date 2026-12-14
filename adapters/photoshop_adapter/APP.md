@@ -90,6 +90,8 @@ adjust --clear                        remove every Flue layer (Exposure / Tone /
 crop [--ratio 4:5] [--focus X,Y] [--zoom Z] [--box L,T,R,B] [--straighten DEG] [--keep L,T,R,B]...   crop / straighten the open document (one undo step)
 grade [--warmth N] [--tint N] [--shadows R,G,B] [--midtones R,G,B] [--highlights R,G,B] [--stack]   colour grade (Color Balance layer "Flue Grade")
 skin [--hue N] [--saturation N] [--lightness N] [--region L,T,R,B]... [--stack]   gentle skin-tone correction on a masked Hue/Saturation layer "Flue Skin"
+face --lift STOPS --region L,T,R,B...   brighten faces only (masked Exposure layer "Flue Face", up to 0.7 stops)
+background --darken STOPS --region L,T,R,B...   darken everything except the people (masked Exposure layer "Flue Background", up to 1 stop)
 sharpen [--strength light|medium|strong] [--amount N] [--radius PX] [--threshold N]   output sharpening on a stamped layer "Flue Sharpen"; run it last
 acr Key=value ... [--no-smart]        EXPERIMENTAL: Camera Raw SMART FILTER; ignored by Photoshop 28.0.1, see docs/camera-raw.md
 shot [-o path] [--maxpx 1024]         JPEG preview of the active document (made from a duplicate; the document is untouched)
@@ -106,7 +108,7 @@ global curves, so judge the result with `shot`.
 
 ### Finishing: crop, grade, sharpen
 
-Order matters: **adjust -> grade -> skin -> crop -> sharpen**. Sharpening is a stamp of what is visible, so `adjust` and `grade` delete a stale "Flue Sharpen"
+Order matters: **adjust -> grade -> skin -> face -> background -> crop -> sharpen**. Sharpening is a stamp of what is visible, so `adjust` and `grade` delete a stale "Flue Sharpen"
 layer when they run, and `sharpen` replaces its own earlier layer.
 
 - `crop` works on the open document in one History step with the ruler in pixels (restored afterwards). `--ratio 4:5` takes the largest such frame;
@@ -132,6 +134,12 @@ layer when they run, and `sharpen` replaces its own earlier layer.
   under indoor light, an over-red flush) or lift a face that is a touch dark, never to change anyone's complexion: do not lighten, darken or tint skin
   toward a different tone. Without `--region` it hits every red/yellow tone in the picture (lips, wood, clothes) and the result carries a `warnings` entry.
   It does not find faces: read the regions off the `shot`. Replaced by the next `skin`; `adjust` and `grade` leave it alone; `adjust --clear` removes it.
+- `face --lift 0.3 --region L,T,R,B` and `background --darken 0.4 --region L,T,R,B` are the local-light pair: bring the faces up a touch and let the room fall
+  away, so the eye goes to the people. Both are Exposure layers with a soft mask built from ellipses you read off the `shot` (fractions of the *current*
+  picture, so run them before `crop`). `face` regions are the faces; `background` regions are whole people or the group, head to feet, because the darkening
+  is everything *outside* them, with a wide soft edge. Keep both subtle: `face` is limited to +-0.7 stops, `background` to 1 stop, and 0.2 to 0.5 is usual.
+  If the result shows a halo or looks lit, lower the value or widen the regions. They replace their own earlier layer (and a stale sharpen layer);
+  `adjust --clear` removes them. They do not find people: only your look at the `shot` does.
 - `sharpen` is for the final size: it stamps the visible image, names the layer "Flue Sharpen" and runs Unsharp Mask (radius scales with the picture's long edge
   unless `--radius` is given). Save the sharpened copy at the size you sharpened for; if the picture will be resized later, sharpen after resizing.
 
