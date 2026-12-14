@@ -97,7 +97,7 @@ eval --stdin                          raw ExtendScript (helpers J, FAIL, NEEDDOC
 `adjust` maps the settings it can onto three layers: `Exposure2012` -> an Exposure layer ("Flue Exposure", stops); `Contrast2012`, `Highlights2012`,
 `Shadows2012`, `Whites2012`, `Blacks2012` -> one Curves layer ("Flue Tone"); `Vibrance`, `Saturation` -> a Vibrance layer ("Flue Color"). Everything else
 (Clarity, Texture, Dehaze, Temperature, Tint, HSL, colour grading, detail, effects, CameraProfile) comes back as `unsupported`: say so to the user, do not
-pretend it was applied. A second `adjust` replaces the first call's layers (use `--stack` to add instead). The mapping approximates Lightroom's sliders with
+pretend it was applied. A second `adjust` replaces the first call's layers (use `--stack` to add instead). When it replaces earlier layers the result has a `note` instead of a brightness `warning`: `meanBefore` still included the old layers. The mapping approximates Lightroom's sliders with
 global curves, so judge the result with `shot`.
 
 `adjust` and `acr` use Lightroom's develop setting names: `Exposure2012` (-5..5), `Contrast2012`, `Highlights2012`, `Shadows2012`, `Whites2012`,

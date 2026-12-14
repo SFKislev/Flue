@@ -288,6 +288,11 @@ def acr_warning(settings, res):
 
 def adjust_warning(settings, res):
     before, after = res.get("meanBefore"), res.get("meanAfter")
+    if res.get("replaced"):
+        # "before" was measured with the earlier Flue layers still in place, so an unchanged mean only means the same settings were applied again.
+        res["note"] = (f"Replaced {res['replaced']} earlier Flue layer(s); meanBefore includes them. "
+                       "To compare with the untouched photo, run `adjust --clear` first or look at `shot`.")
+        return None
     moves_light = any(settings.get(k, 0) for k in ("Exposure2012", "Contrast2012", "Highlights2012", "Shadows2012", "Whites2012", "Blacks2012"))
     if moves_light and res.get("layers") and before is not None and after is not None and abs(after - before) < 0.05:
         return "The layers were added but the brightness did not change. Check the Layers panel and run `shot` to look at the result."

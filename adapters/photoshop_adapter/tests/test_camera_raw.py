@@ -311,6 +311,13 @@ class ShellTest(unittest.TestCase):
         _, out, _ = self.cli("adjust", "Exposure2012=0.3", result={"ok": True, "layers": ["Flue Exposure"], "meanBefore": 90, "meanAfter": 90})
         self.assertIn("did not change", out["warning"])
 
+    def test_rerun_over_earlier_flue_layers_does_not_warn(self):
+        code, out, _ = self.cli("adjust", "Exposure2012=0.3", result={"ok": True, "layers": ["Flue Exposure"], "replaced": 1, "meanBefore": 100.05, "meanAfter": 100.05})
+        self.assertEqual(code, 0)
+        self.assertNotIn("warning", out)
+        self.assertIn("Replaced 1 earlier Flue layer", out["note"])
+        self.assertIn("adjust --clear", out["note"])
+
     def test_adjust_with_nothing_supported_or_bad_input(self):
         code, _, err = self.cli("adjust", "Clarity2012=10")
         self.assertEqual((code, err["code"]), (1, "NOTHING_TO_APPLY"))
