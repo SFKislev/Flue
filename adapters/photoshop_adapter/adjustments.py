@@ -16,13 +16,7 @@ other setting (Clarity, Texture, Dehaze, white balance, HSL, colour grading, det
 LAYER_EXPOSURE = "Flue Exposure"
 LAYER_TONE = "Flue Tone"
 LAYER_COLOR = "Flue Color"
-LAYER_GRADE = "Flue Grade"
-LAYER_SHARPEN = "Flue Sharpen"
-# `adjust` replaces its own layers and the sharpening layer (a stamp of everything below it, stale once those change).
-# `grade` replaces only its own layer and the sharpening layer. `adjust --clear` removes every Flue layer.
-ADJUST_NAMES = (LAYER_EXPOSURE, LAYER_TONE, LAYER_COLOR, LAYER_SHARPEN)
-GRADE_NAMES = (LAYER_GRADE, LAYER_SHARPEN)
-LAYER_NAMES = (LAYER_EXPOSURE, LAYER_TONE, LAYER_COLOR, LAYER_GRADE, LAYER_SHARPEN)
+LAYER_NAMES = (LAYER_EXPOSURE, LAYER_TONE, LAYER_COLOR)
 
 TONE_KEYS = ("Contrast2012", "Highlights2012", "Shadows2012", "Whites2012", "Blacks2012")
 COLOR_KEYS = ("Vibrance", "Saturation")
@@ -136,17 +130,6 @@ function ADJ_VIBRANCE(vibrance, saturation, label) {
   b.putInteger(charIDToTypeID("Strt"), saturation);
   MKADJ(stringIDToTypeID("vibrance"), b, label);
 }
-function ADJ_COLORBALANCE(shadows, mids, highs, label) {
-  var b = new ActionDescriptor();
-  var sets = [["ShdL", shadows], ["MdtL", mids], ["HghL", highs]];
-  for (var i = 0; i < sets.length; i++) {
-    var l = new ActionList();
-    for (var j = 0; j < 3; j++) l.putInteger(sets[i][1][j]);
-    b.putList(charIDToTypeID(sets[i][0]), l);
-  }
-  b.putBoolean(charIDToTypeID("PrsL"), true);
-  MKADJ(charIDToTypeID("ClrB"), b, label);
-}
 function MEANFLAT(doc) {
   /* The histogram can't be read while an adjustment layer is active, so measure a merged duplicate. */
   var dup = null;
@@ -181,8 +164,7 @@ def build_adjust(layer_plan, replace, jsx_literal, prelude):
 var FLUE_RESULT = null;
 function FLUE_ADJUST() {{
   var doc = app.activeDocument;
-  var removed = {jsx_literal(bool(replace))} ? REMOVE_FLUE(doc, {jsx_literal(list(ADJUST_NAMES))}) : 0;
-  if (doc.layers.length) doc.activeLayer = doc.layers[0];
+  var removed = {jsx_literal(bool(replace))} ? REMOVE_FLUE(doc, {jsx_literal(list(LAYER_NAMES))}) : 0;
   {body}
   FLUE_RESULT = {{removed: removed, layers: {jsx_literal(names)}}};
 }}

@@ -16,7 +16,7 @@ The human wants a photo developed or graded in Photoshop: fix exposure and white
 4. **Photoshop must be open.** `camera_raw_bridge.py ctx` is the read-only smoke test.
 
 ## Core loop
-`ctx` -> `shot` (look) -> `style apply --strength 0.8` (the user's style, as adjustment layers) -> `adjust Exposure2012=...` (this photo's exposure) -> `grade --warmth N` -> `crop --ratio R` / `--straighten D` (only with the user's yes) -> `sharpen` (last) -> `shot` (look again) -> `save-as NEW_FILE`. `adjust` warns if tone settings did not change the image and lists `unsupported` settings; trust the picture, not the success message. The Camera Raw filter command `acr` is experimental: Photoshop 28.0.1 ignores it.
+`ctx` -> `shot` (look) -> `style apply --strength 0.8` (the user's style, as adjustment layers) -> `adjust Exposure2012=...` (this photo's exposure) -> `shot` (look again) -> `save-as NEW_FILE`. `adjust` warns if tone settings did not change the image and lists `unsupported` settings; trust the picture, not the success message. The Camera Raw filter command `acr` is experimental: Photoshop 28.0.1 ignores it.
 
 ## Other apps
 Flue also supports Lightroom Classic, Illustrator, Premiere, After Effects, InDesign, Audition, Figma, Blender, Houdini, 3ds Max, Unity, and Microsoft Office through the same contract.

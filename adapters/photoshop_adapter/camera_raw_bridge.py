@@ -32,10 +32,9 @@ from shared import photo_style as ps  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import adjustments as adj  # noqa: E402
-import finishing as fin  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
-COMMANDS = ("ctx", "open", "adjust", "crop", "grade", "sharpen", "acr", "shot", "save-as", "style", "eval")
+COMMANDS = ("ctx", "open", "adjust", "acr", "shot", "save-as", "style", "eval")
 RAW_EXTS = {".cr2", ".cr3", ".crw", ".nef", ".nrw", ".arw", ".srf", ".sr2", ".raf", ".orf", ".rw2", ".rwl", ".pef", ".srw", ".3fr", ".erf",
             ".kdc", ".mrw", ".x3f", ".iiq", ".dcr", ".mef", ".mos"}
 XMP_BEARING_EXTS = {".dng", ".jpg", ".jpeg", ".tif", ".tiff", ".psd", ".psb", ".png", ".webp", ".heic", ".jxl"}
@@ -507,24 +506,6 @@ def build_parser():
     p.add_argument("items", nargs="*", metavar="Key=value")
     p.add_argument("--stack", action="store_true", help="Keep the Flue layers from an earlier call instead of replacing them.")
     p.add_argument("--clear", action="store_true", help="Remove the Flue adjustment layers and do nothing else.")
-    p = sub.add_parser("crop", parents=[c], help="Crop and/or straighten the open document in one undoable step (the file on disk is never touched).")
-    p.add_argument("--ratio", help="W:H such as 4:5, 3:2, 16:9, or 'original'. Crops to the largest such frame.")
-    p.add_argument("--focus", help="X,Y fractions of the image where the frame is centred (default 0.5,0.5). The frame is kept inside the picture.")
-    p.add_argument("--zoom", type=float, default=1.0, help="Tighten the frame by this factor, 1 to 4 (default 1).")
-    p.add_argument("--box", help="L,T,R,B as fractions of the picture, instead of --ratio/--focus/--zoom.")
-    p.add_argument("--straighten", type=float, default=0.0, help="Rotate clockwise by this many degrees (negative = anticlockwise) and trim the empty corners.")
-    p = sub.add_parser("grade", parents=[c], help="Colour grade with a Color Balance adjustment layer (non-destructive).")
-    p.add_argument("--warmth", type=float, default=0.0, help="-100 (cooler) to 100 (warmer).")
-    p.add_argument("--tint", type=float, default=0.0, help="-100 (greener) to 100 (more magenta).")
-    p.add_argument("--shadows", help="R,G,B shifts from -100 to 100, e.g. 0,0,8 adds blue to the shadows.")
-    p.add_argument("--midtones", help="R,G,B shifts from -100 to 100.")
-    p.add_argument("--highlights", help="R,G,B shifts from -100 to 100.")
-    p.add_argument("--stack", action="store_true", help="Keep an earlier Flue Grade layer instead of replacing it.")
-    p = sub.add_parser("sharpen", parents=[c], help="Output sharpening on a stamped copy of the visible image. Run it last, after adjust / grade / crop.")
-    p.add_argument("--strength", choices=sorted(fin.SHARPEN_PRESETS), default="medium")
-    p.add_argument("--amount", type=float, help="Unsharp Mask amount in percent (overrides the preset).")
-    p.add_argument("--radius", type=float, help="Radius in pixels (default: preset scaled to the picture size).")
-    p.add_argument("--threshold", type=float, help="Threshold, 0 to 255.")
     p = sub.add_parser("acr", parents=[c], help="acr Key=value ...  Apply Camera Raw settings to the active layer as a smart filter. Experimental: Photoshop 28.0.1 ignores it.")
     p.add_argument("items", nargs="+", metavar="Key=value")
     p.add_argument("--no-smart", action="store_true", help="Do not convert the layer to a Smart Object first (the filter is then destructive).")
@@ -597,20 +578,6 @@ def main(argv=None):
                 res = run_jsx(adj.build_clear(JSX_PRELUDE, jsx_literal), args.timeout)
             else:
                 res = run_adjust(parse_settings(args.items), not args.stack, args.timeout)
-        elif args.cmd == "crop":
-            plan = fin.crop_plan(fin.parse_ratio(args.ratio), fin.parse_pair(args.focus, "focus") if args.focus else None, args.zoom,
-                                 fin.parse_box(args.box) if args.box else None, args.straighten)
-            res = run_jsx(fin.build_crop(plan, JSX_PRELUDE, jsx_literal), args.timeout)
-            if res.get("ok") and plan["warnings"]:
-                res["warnings"] = plan["warnings"]
-        elif args.cmd == "grade":
-            grade = fin.grade_plan(args.warmth, args.tint, args.shadows, args.midtones, args.highlights)
-            res = run_jsx(fin.build_grade(grade, not args.stack, JSX_PRELUDE, jsx_literal), args.timeout)
-            if res.get("ok"):
-                res["grade"] = grade
-        elif args.cmd == "sharpen":
-            plan = fin.sharpen_plan(args.strength, args.amount, args.radius, args.threshold)
-            res = run_jsx(fin.build_sharpen(plan, JSX_PRELUDE, jsx_literal), args.timeout)
         elif args.cmd == "acr":
             settings = parse_settings(args.items)
             res = run_jsx(build_acr(settings, not args.no_smart), args.timeout)
