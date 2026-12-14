@@ -76,8 +76,7 @@ class ExtendScriptTest(unittest.TestCase):
         self.assertEqual(calls[1]["id"], "newPlacedLayer")
         acr = calls[2]
         self.assertEqual(acr["id"], "Adobe Camera Raw Filter")
-        self.assertEqual(sorted(map(tuple, acr["items"])), sorted([("string", "CrVe", "19.0.1"), ("int", "PrVN", 6), ("int", "PrVe", 251658240), ("double", "Ex12", 0.35), ("int", "Cr12", 12)]))
-        self.assertEqual((r["applied"], r["unsupported"]), (2, ["HueAdjustmentRed", "Texture"]))
+        self.assertEqual(sorted(map(tuple, acr["items"])), sorted([("double", "exposure2012", 0.35), ("int", "contrast2012", 12), ("int", "hueAdjustmentRed", -5), ("int", "texture", 8)]))
         self.assertEqual((r["meanBefore"], r["meanAfter"]), (100, 112))
         self.assertEqual(calls[0]["label"], "Flue: Camera Raw")
 
@@ -89,8 +88,8 @@ class ExtendScriptTest(unittest.TestCase):
         self.assertFalse(r["converted"] or r["smartObject"])
 
     def test_acr_string_setting_and_no_document(self):
-        r, _ = run_node(cr.build_acr({"CameraProfile": "Adobe Color"}, False))
-        self.assertEqual((r["applied"], r["unsupported"]), (0, ["CameraProfile"]))  # not recorded from a live Photoshop yet
+        _, calls = run_node(cr.build_acr({"CameraProfile": "Adobe Color"}, False))
+        self.assertIn(["string", "cameraProfile", "Adobe Color"], calls[-1]["items"])
         r, _ = run_node(cr.build_acr({"Exposure2012": 1}, True), noDocument=True)
         self.assertEqual((r["ok"], r["code"]), (False, "NO_DOCUMENT"))
 
@@ -248,8 +247,8 @@ class ShellTest(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertNotIn("warning", out)
         script = self.log.read_text()
-        self.assertIn('charIDToTypeID("Ex12"), 0.3', script)
-        self.assertIn('charIDToTypeID("Cr12"), 10)', script)
+        self.assertIn('stringIDToTypeID("exposure2012"), 0.3', script)
+        self.assertIn('stringIDToTypeID("contrast2012"), 10)', script)
         for bad, msg in (("Exposure2012=9", "outside"), ("Contrast2012=abc", "number"), ("Nope=1", "Unknown"), ("Exposure2012", "Key=value")):
             code, _, err = self.cli("acr", bad)
             self.assertEqual((code, err["code"]), (1, "BAD_INPUT"))
