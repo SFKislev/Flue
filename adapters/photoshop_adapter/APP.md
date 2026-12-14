@@ -87,7 +87,7 @@ ctx                                   Photoshop version, active document (size, 
 open FILE [--keep-settings]           open a photo; raw files open with Camera Raw defaults, no dialog
 adjust Key=value ... [--stack]        apply develop settings as adjustment layers (default engine; non-destructive, one history step)
 adjust --clear                        remove every Flue layer (Exposure / Tone / Color / Grade / Sharpen)
-crop [--ratio 4:5] [--focus X,Y] [--zoom Z] [--box L,T,R,B] [--straighten DEG]   crop / straighten the open document (one undo step)
+crop [--ratio 4:5] [--focus X,Y] [--zoom Z] [--box L,T,R,B] [--straighten DEG] [--keep L,T,R,B]...   crop / straighten the open document (one undo step)
 grade [--warmth N] [--tint N] [--shadows R,G,B] [--midtones R,G,B] [--highlights R,G,B] [--stack]   colour grade (Color Balance layer "Flue Grade")
 sharpen [--strength light|medium|strong] [--amount N] [--radius PX] [--threshold N]   output sharpening on a stamped layer "Flue Sharpen"; run it last
 acr Key=value ... [--no-smart]        EXPERIMENTAL: Camera Raw SMART FILTER; ignored by Photoshop 28.0.1, see docs/camera-raw.md
@@ -114,6 +114,15 @@ layer when they run, and `sharpen` replaces its own earlier layer.
   then `--ratio`/`--zoom`/`--focus` apply inside that area. Above 10 degrees the result carries a `warnings` entry. Cropping deletes pixels from the open
   document (Ctrl/Cmd+Z undoes it); the file on disk is only changed by `save-as`, which writes a new file. **Show the user the crop (`shot`) and get a yes
   before saving it**, and never crop unasked.
+- **Never crop through people.** Look at the `shot` first and give every person (or group) as a `--keep L,T,R,B` area, fractions of the *original* picture
+  with some margin (head to feet, hand to hand). If the crop would cut into any of them the command fails with `CROP_CUTS_SUBJECT` and changes nothing:
+  widen the `--ratio` (or skip the crop) instead of squeezing. Frame as the shot asks: keep headroom and room in the direction people look or move, put the
+  subject where the picture's lines lead, and only trim empty or distracting space. `--keep` does not find people for you; only your look at the `shot` does.
+- **Straighten direction:** a positive angle turns the picture clockwise. A horizon that slopes down to the right needs a negative angle; one that slopes up
+  to the right needs a positive one. Measure after the first try: if the tilt grew, undo and flip the sign. Straightening trims the corners, so people near an
+  edge need `--keep` too.
+- **Check the undo:** after a crop, `shot`, and confirm everyone is whole. A crop is its own History step "Flue: crop"; one Cmd+Z should restore the old
+  size, so verify it with `ctx` when you undo.
 - `grade --warmth 20 --tint -5` shifts the midtones warmer (positive) or cooler, and toward magenta (positive tint) or green; `--shadows 0,0,8` adds blue to the shadows (R,G,B, each -100..100, with "preserve
   luminosity" on). One layer, "Flue Grade", replaced by the next `grade`.
 - `sharpen` is for the final size: it stamps the visible image, names the layer "Flue Sharpen" and runs Unsharp Mask (radius scales with the picture's long edge

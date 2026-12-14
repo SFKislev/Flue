@@ -346,6 +346,13 @@ class ShellTest(unittest.TestCase):
             code, _, err = self.cli(*bad)
             self.assertEqual((code, err["code"]), (1, "BAD_INPUT"), bad)
 
+    def test_crop_keep_is_validated_and_sent(self):
+        code, out, _ = self.cli("crop", "--ratio", "4:5", "--keep", "0.3,0.1,0.6,0.9", "--keep", "0.62,0.2,0.7,0.8", result={"ok": True, "kept": 2})
+        self.assertEqual(code, 0)
+        self.assertIn('"keep": [[0.3, 0.1, 0.6, 0.9], [0.62, 0.2, 0.7, 0.8]]', self.log.read_text())
+        code, _, err = self.cli("crop", "--ratio", "4:5", "--keep", "0.9,0.1,0.2,0.9")
+        self.assertEqual((code, err["code"]), (1, "BAD_INPUT"))
+
     def test_crop_warns_about_big_straighten(self):
         _, out, _ = self.cli("crop", "--straighten", "20", result={"ok": True})
         self.assertIn("crops away", out["warnings"][0])
@@ -493,9 +500,10 @@ class FinishingTest(unittest.TestCase):
     from memory and unverified on a live Photoshop; these tests prove the logic, not that Photoshop accepts them."""
 
     def crop(self, **kw):
-        args = dict(ratio=None, focus=None, zoom=1.0, box=None, straighten=0.0)
+        args = dict(ratio=None, focus=None, zoom=1.0, box=None, straighten=0.0, keep=None)
         args.update(kw)
-        return fin.build_crop(fin.crop_plan(args["ratio"], args["focus"], args["zoom"], args["box"], args["straighten"]), cr.JSX_PRELUDE, cr.jsx_literal)
+        plan = fin.crop_plan(args["ratio"], args["focus"], args["zoom"], args["box"], args["straighten"], args["keep"])
+        return fin.build_crop(plan, cr.JSX_PRELUDE, cr.jsx_literal)
 
     def test_scripts_parse(self):
         for s in (self.crop(ratio=(4, 5)), fin.build_grade(fin.grade_plan(10, 0, None, None, None), True, cr.JSX_PRELUDE, cr.jsx_literal),
@@ -536,6 +544,28 @@ class FinishingTest(unittest.TestCase):
         w, h = r["after"]
         self.assertEqual(w, h)
         self.assertLess(h, 4000)
+
+    def test_keep_area_inside_the_crop_is_allowed(self):
+        r, _ = run_node(self.crop(ratio=(4, 5), keep=[[0.3, 0.1, 0.65, 0.9]]))      # 4:5 of 6000x4000 spans x 0.233..0.767
+        self.assertEqual((r["ok"], r["box"], r["kept"]), (True, [1400, 0, 4600, 4000], 1))
+
+    def test_keep_area_that_would_be_cut_refuses_and_changes_nothing(self):
+        r, calls = run_node(self.crop(ratio=(4, 5), keep=[[0.1, 0.2, 0.4, 0.8]]))   # left edge 0.1 < 0.233
+        self.assertEqual((r["ok"], r["code"]), (False, "CROP_CUTS_SUBJECT"))
+        self.assertIn("Nothing was changed", r["error"])
+        self.assertFalse([c for c in calls if c["name"] in ("crop", "rotateCanvas", "suspendHistory")])
+
+    def test_second_keep_area_is_reported_by_number(self):
+        r, _ = run_node(self.crop(ratio=(4, 5), keep=[[0.4, 0.2, 0.6, 0.8], [0.9, 0.2, 0.99, 0.8]]))
+        self.assertIn("area(s) 2", r["error"])
+
+    def test_keep_follows_the_straighten_rotation(self):
+        # a subject filling the whole width cannot survive a straighten, which trims the corners
+        r, calls = run_node(self.crop(straighten=3.0, keep=[[0.0, 0.0, 1.0, 1.0]]))
+        self.assertEqual(r["code"], "CROP_CUTS_SUBJECT")
+        self.assertFalse([c for c in calls if c["name"] == "rotateCanvas"])
+        r, _ = run_node(self.crop(straighten=3.0, keep=[[0.4, 0.4, 0.6, 0.6]]))
+        self.assertTrue(r["ok"], r)
 
     def test_ruler_units_restored(self):
         r, calls = run_node(self.crop(ratio=(1, 1)) + "\napp.preferences.rulerUnits;")
