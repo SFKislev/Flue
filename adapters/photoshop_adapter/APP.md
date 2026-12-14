@@ -89,6 +89,7 @@ adjust Key=value ... [--stack]        apply develop settings as adjustment layer
 adjust --clear                        remove every Flue layer (Exposure / Tone / Color / Grade / Sharpen)
 crop [--ratio 4:5] [--focus X,Y] [--zoom Z] [--box L,T,R,B] [--straighten DEG] [--keep L,T,R,B]...   crop / straighten the open document (one undo step)
 grade [--warmth N] [--tint N] [--shadows R,G,B] [--midtones R,G,B] [--highlights R,G,B] [--stack]   colour grade (Color Balance layer "Flue Grade")
+skin [--hue N] [--saturation N] [--lightness N] [--region L,T,R,B]... [--stack]   gentle skin-tone correction on a masked Hue/Saturation layer "Flue Skin"
 sharpen [--strength light|medium|strong] [--amount N] [--radius PX] [--threshold N]   output sharpening on a stamped layer "Flue Sharpen"; run it last
 acr Key=value ... [--no-smart]        EXPERIMENTAL: Camera Raw SMART FILTER; ignored by Photoshop 28.0.1, see docs/camera-raw.md
 shot [-o path] [--maxpx 1024]         JPEG preview of the active document (made from a duplicate; the document is untouched)
@@ -105,7 +106,7 @@ global curves, so judge the result with `shot`.
 
 ### Finishing: crop, grade, sharpen
 
-Order matters: **adjust -> grade -> crop -> sharpen**. Sharpening is a stamp of what is visible, so `adjust` and `grade` delete a stale "Flue Sharpen"
+Order matters: **adjust -> grade -> skin -> crop -> sharpen**. Sharpening is a stamp of what is visible, so `adjust` and `grade` delete a stale "Flue Sharpen"
 layer when they run, and `sharpen` replaces its own earlier layer.
 
 - `crop` works on the open document in one History step with the ruler in pixels (restored afterwards). `--ratio 4:5` takes the largest such frame;
@@ -125,6 +126,12 @@ layer when they run, and `sharpen` replaces its own earlier layer.
   size, so verify it with `ctx` when you undo.
 - `grade --warmth 20 --tint -5` shifts the midtones warmer (positive) or cooler, and toward magenta (positive tint) or green; `--shadows 0,0,8` adds blue to the shadows (R,G,B, each -100..100, with "preserve
   luminosity" on). One layer, "Flue Grade", replaced by the next `grade`.
+- `skin` corrects the colour of faces, gently: a Hue/Saturation layer ("Flue Skin") limited to the red and yellow ranges, masked to the faces you give with
+  `--region L,T,R,B` (repeatable; an ellipse inside each box, fractions of the *current* picture, so run it before `crop` or re-measure after). Limits are small
+  on purpose: `--hue` +-15 (negative = redder, positive = yellower), `--saturation` +-25, `--lightness` +-15. Use it to remove a cast (a green or magenta face
+  under indoor light, an over-red flush) or lift a face that is a touch dark, never to change anyone's complexion: do not lighten, darken or tint skin
+  toward a different tone. Without `--region` it hits every red/yellow tone in the picture (lips, wood, clothes) and the result carries a `warnings` entry.
+  It does not find faces: read the regions off the `shot`. Replaced by the next `skin`; `adjust` and `grade` leave it alone; `adjust --clear` removes it.
 - `sharpen` is for the final size: it stamps the visible image, names the layer "Flue Sharpen" and runs Unsharp Mask (radius scales with the picture's long edge
   unless `--radius` is given). Save the sharpened copy at the size you sharpened for; if the picture will be resized later, sharpen after resizing.
 

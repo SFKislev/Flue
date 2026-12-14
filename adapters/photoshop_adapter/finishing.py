@@ -114,6 +114,31 @@ def grade_plan(warmth, tint, shadows, midtones, highlights):
     return out
 
 
+SKIN_LIMITS = {"hue": 15, "saturation": 25, "lightness": 15}   # deliberately small: this corrects casts, it does not change complexion
+FEATHER_FRACTION = 0.25
+
+
+def parse_regions(texts):
+    """--region L,T,R,B (repeatable): where the faces / skin are, as fractions of the current picture."""
+    return [list(parse_box(t)) for t in texts or []]
+
+
+def skin_plan(hue, saturation, lightness, regions):
+    values = {"hue": hue, "saturation": saturation, "lightness": lightness}
+    for name, value in values.items():
+        if abs(value) > SKIN_LIMITS[name]:
+            raise ValueError(f"--{name} must be within +/-{SKIN_LIMITS[name]} (small moves only; this corrects casts, it does not change complexion).")
+    if not any(values.values()):
+        raise ValueError("Nothing to do: give --hue, --saturation or --lightness.")
+    plan = {k: int(round(v)) for k, v in values.items()}
+    plan["regions"] = [list(r) for r in (regions or [])]
+    plan["warnings"] = []
+    if not regions:
+        plan["warnings"].append("No --region given, so the change applies to every red/yellow tone in the picture (lips, wood, clothes), not just faces. "
+                                "Look at `shot` and pass --region around each face.")
+    return plan
+
+
 def sharpen_plan(strength, amount, radius, threshold):
     if strength not in SHARPEN_PRESETS:
         raise ValueError("--strength must be light, medium or strong.")
@@ -232,6 +257,41 @@ RUN(function () {{
   var doc = NEEDDOC();
   doc.suspendHistory("Flue: colour grade", "FLUE_GRADE()");
   return {{ok: true, layer: {jsx_literal(adj.LAYER_GRADE)}, replaced: FLUE_GRADE_REMOVED}};
+}});
+"""
+
+
+def build_skin(plan, replace, prelude, jsx_literal):
+    return prelude + adj.JSX_HELPERS + f"""
+var FLUE_SKIN_REMOVED = 0;
+var FLUE_SKIN_PLAN = {jsx_literal(plan)};
+function SKIN_REGIONS(doc, regions) {{
+  var w = doc.width.as("px"), h = doc.height.as("px");
+  for (var i = 0; i < regions.length; i++) {{
+    var g = regions[i];
+    var cx = (g[0] + g[2]) / 2 * w, cy = (g[1] + g[3]) / 2 * h, rx = (g[2] - g[0]) / 2 * w, ry = (g[3] - g[1]) / 2 * h;
+    var pts = [];
+    for (var k = 0; k < 24; k++) {{ var a = 2 * Math.PI * k / 24; pts.push([cx + rx * Math.cos(a), cy + ry * Math.sin(a)]); }}
+    var feather = Math.max(1, Math.round(Math.min(rx, ry) * {FEATHER_FRACTION}));
+    doc.selection.select(pts, i === 0 ? SelectionType.REPLACE : SelectionType.EXTEND, feather, true);
+  }}
+}}
+function FLUE_SKIN() {{
+  var doc = app.activeDocument, p = FLUE_SKIN_PLAN;
+  FLUE_SKIN_REMOVED = {jsx_literal(bool(replace))} ? REMOVE_FLUE(doc, {jsx_literal(list(adj.SKIN_NAMES))}) : 0;
+  if (doc.layers.length) doc.activeLayer = doc.layers[0];
+  doc.selection.deselect();
+  ADJ_HUESAT_SKIN(p.hue, p.saturation, p.lightness, {jsx_literal(adj.LAYER_SKIN)});
+  if (p.regions.length) {{
+    SKIN_REGIONS(doc, p.regions);
+    MASK_FROM_SELECTION();
+    doc.selection.deselect();
+  }}
+}}
+RUN(function () {{
+  var doc = NEEDDOC();
+  doc.suspendHistory("Flue: skin", "FLUE_SKIN()");
+  return {{ok: true, layer: {jsx_literal(adj.LAYER_SKIN)}, replaced: FLUE_SKIN_REMOVED, masked: FLUE_SKIN_PLAN.regions.length}};
 }});
 """
 

@@ -35,7 +35,7 @@ import adjustments as adj  # noqa: E402
 import finishing as fin  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
-COMMANDS = ("ctx", "open", "adjust", "crop", "grade", "sharpen", "acr", "shot", "save-as", "style", "eval")
+COMMANDS = ("ctx", "open", "adjust", "crop", "grade", "skin", "sharpen", "acr", "shot", "save-as", "style", "eval")
 RAW_EXTS = {".cr2", ".cr3", ".crw", ".nef", ".nrw", ".arw", ".srf", ".sr2", ".raf", ".orf", ".rw2", ".rwl", ".pef", ".srw", ".3fr", ".erf",
             ".kdc", ".mrw", ".x3f", ".iiq", ".dcr", ".mef", ".mos"}
 XMP_BEARING_EXTS = {".dng", ".jpg", ".jpeg", ".tif", ".tiff", ".psd", ".psb", ".png", ".webp", ".heic", ".jxl"}
@@ -521,6 +521,12 @@ def build_parser():
     p.add_argument("--midtones", help="R,G,B shifts from -100 to 100.")
     p.add_argument("--highlights", help="R,G,B shifts from -100 to 100.")
     p.add_argument("--stack", action="store_true", help="Keep an earlier Flue Grade layer instead of replacing it.")
+    p = sub.add_parser("skin", parents=[c], help="Gentle skin-tone correction: a Hue/Saturation layer limited to red/yellow tones, masked to the faces you give with --region.")
+    p.add_argument("--region", action="append", metavar="L,T,R,B", help="Repeatable. A face (or skin area) as fractions of the current picture. Without it the change applies to every red/yellow tone.")
+    p.add_argument("--hue", type=float, default=0.0, help="-15 to 15 (negative = redder, positive = yellower).")
+    p.add_argument("--saturation", type=float, default=0.0, help="-25 to 25.")
+    p.add_argument("--lightness", type=float, default=0.0, help="-15 to 15.")
+    p.add_argument("--stack", action="store_true", help="Keep an earlier Flue Skin layer instead of replacing it.")
     p = sub.add_parser("sharpen", parents=[c], help="Output sharpening on a stamped copy of the visible image. Run it last, after adjust / grade / crop.")
     p.add_argument("--strength", choices=sorted(fin.SHARPEN_PRESETS), default="medium")
     p.add_argument("--amount", type=float, help="Unsharp Mask amount in percent (overrides the preset).")
@@ -609,6 +615,11 @@ def main(argv=None):
             res = run_jsx(fin.build_grade(grade, not args.stack, JSX_PRELUDE, jsx_literal), args.timeout)
             if res.get("ok"):
                 res["grade"] = grade
+        elif args.cmd == "skin":
+            plan = fin.skin_plan(args.hue, args.saturation, args.lightness, fin.parse_regions(args.region))
+            res = run_jsx(fin.build_skin(plan, not args.stack, JSX_PRELUDE, jsx_literal), args.timeout)
+            if res.get("ok") and plan["warnings"]:
+                res["warnings"] = plan["warnings"]
         elif args.cmd == "sharpen":
             plan = fin.sharpen_plan(args.strength, args.amount, args.radius, args.threshold)
             res = run_jsx(fin.build_sharpen(plan, JSX_PRELUDE, jsx_literal), args.timeout)
