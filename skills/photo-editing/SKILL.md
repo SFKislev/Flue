@@ -1,23 +1,28 @@
 ---
 name: Photo Editing
-description: Edit photos with Lightroom Classic and Photoshop through Flue - cull, develop, keep a shoot consistent, and hand off to Photoshop for pixel work and back. Use with the photo-style skill to edit in the user's own style.
+description: Edit photos in Photoshop with the Camera Raw filter (and in Lightroom Classic when installed) through Flue - develop, keep a shoot consistent, retouch. Use with the photo-style skill to edit in the user's own style.
 ---
-A workflow for editing photographs with **Lightroom Classic** (global, raw-level work and organisation) and **Photoshop** (pixel-level retouching), driven through Flue. Read the `Lightroom` skill (`../lightroom/SKILL.md`) and `adapters/lightroom_adapter/APP.md` for the commands; read `adapters/photoshop_adapter/APP.md` when Photoshop is needed. If you are a Claude Code agent with the `photo-editor` subagent installed (`flue setup`), delegate to it.
+A workflow for editing photographs with **Photoshop and the Camera Raw filter** (develop-style edits and pixel-level retouching) or, when the user has it, **Lightroom Classic** (which also organises). Driven through Flue. For Photoshop read the `Camera Raw` skill (`../camera-raw/SKILL.md`) and `adapters/photoshop_adapter/APP.md`; for Lightroom Classic read `../lightroom/SKILL.md` and `adapters/lightroom_adapter/APP.md`. The cloud "Lightroom" app has no scripting: use Photoshop. If you are a Claude Code agent with the `photo-editor` subagent installed (`flue setup`), delegate to it.
+
+Below, `CR` is `camera_raw_bridge.py` (Photoshop) and `LB` is `lightroom_bridge.py` (Lightroom Classic).
 
 ## When to use
-The human asks to edit, fix, grade, cull, retouch, match or "make this look good" for one or many photographs, or to continue editing a photo in Photoshop and return it.
+The human asks to edit, fix, grade, retouch, match or "make this look good" for one or many photographs.
 
-## Workflow
-1. **Connect and look.** `LB ctx` (selection and catalog). `LB get ID --keys basic` and, when appearance matters, `LB shot ID -o <scratch>.jpg` then read the image. Never edit blind.
-2. **Cull first if asked.** `LB find --scope selected|collection:NAME ...`; set `--rating`, `--pick`, `--label` only on the photos the user asked about.
-3. **Edit in the user's style.** If a style profile exists (`LB style show`), start from `LB style apply ID --strength 0.8`, then set exposure and white balance for this photo. If none exists, learn one (`LB style learn`) or ask what look they want. See the `photo-style` skill.
-4. **Fix what the photo needs.** Exposure and white balance first, then highlights/shadows, then contrast and presence, then colour (HSL, grading), then detail and effects. Re-`shot` after each meaningful move. Keep the move small; prefer `dev --rel` to nudge.
-5. **Make a shoot consistent.** Edit one hero frame, copy its settings to the rest (`dev` with the same keys; `--rel` for exposure), spot-check three or four with `shot`.
-6. **Photoshop only for pixel work.** `LB export ID --dir <scratch> --format TIFF` -> open with `photoshop_bridge.py` -> edit on layers -> **Save As a new file** -> `LB import FILE --collection "From Photoshop"`. Never overwrite the export or the original.
-7. **Report.** What changed in photographic terms, how to undo (one Ctrl/Cmd+Z per command), and anything you were unsure about.
+## Workflow (Photoshop + Camera Raw)
+1. **Connect and look.** `CR ctx`; open the photo with `CR open FILE` if needed. `CR shot`, then Read the JPEG. Never edit blind.
+2. **Edit in the user's style.** If a style profile exists (`CR style show`), start from `CR style apply --strength 0.8`. If none exists, learn one (`CR style learn <folder of finished edits>`) or ask what look they want. See the `photo-style` skill.
+3. **Fix what this photo needs.** Exposure and white balance first (`CR acr Exposure2012=0.4 Temperature=5600`), then highlights/shadows, contrast and presence, then colour, then detail and effects. Each `acr` is one smart filter and one undo step: make a few deliberate calls. Re-`shot` after each meaningful move.
+4. **Check it applied.** A `warning` in the `acr` result means brightness did not move: look at `shot`, and tell the user if the edit is missing.
+5. **Make a shoot consistent.** Edit one hero frame, give the others the same settings (adjusting exposure per frame), spot-check three or four.
+6. **Pixel work last.** Retouching, removals and compositing with `photoshop_bridge.py` on layers, after the Camera Raw look is set.
+7. **Hand back.** `CR save-as NEW_FILE` (a copy; never overwrites). Report what changed in photographic terms and how to undo (Ctrl/Cmd+Z per command).
+
+## Workflow (Lightroom Classic)
+`LB ctx` -> `LB find` / `LB get ID --keys basic` -> `LB style apply` -> `LB dev ID Exposure2012=... --rel` -> `LB shot ID -o <scratch>.jpg`. Send a photo to Photoshop with `LB export ID --dir <scratch> --format TIFF`, edit and save a new file, bring it back with `LB import FILE --collection "From Photoshop"`.
 
 ## Rules
-- The human is the driver. No deleting, no overwriting originals, no export/publish unless asked.
-- Say the count and planned change before touching more than ~20 photos.
-- Trust the live app over memory: `LB get ID --keys all` shows the real setting names for this Lightroom version.
+- The human is the driver. No deleting, no overwriting originals, no saving or exporting unless asked.
+- Say the count and planned settings before touching more than ~20 photos.
+- Trust the live app over memory. The Camera Raw scripting keys were tested only against a simulated Photoshop: if a `warning` appears or the picture does not change, say so.
 - Delete scratch previews and exports you made when you are done, unless the user wants them.

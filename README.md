@@ -69,11 +69,11 @@ A single Flue installation supports, out of the box, many applications. Agents, 
 
 ## Photo editing agent
 
-`flue setup` also installs a **photo-editor** subagent for Claude Code (`~/.claude/agents/flue-photo-editor.md`). It edits photos in
-[Lightroom Classic](adapters/lightroom_adapter/APP.md) and [Photoshop](adapters/photoshop_adapter/APP.md): cull, develop, keep a
-shoot consistent, and round-trip a photo through Photoshop for pixel work. It first learns **your style** from photos you already
-edited and rated (`lightroom_bridge.py style learn`) and starts every edit from it. Other harnesses can use the matching skills in
-`skills/`: `lightroom`, `photo-editing`, `photo-style`.
+`flue setup` also installs a **photo-editor** subagent for Claude Code (`~/.claude/agents/flue-photo-editor.md`). It develops photos in
+[Photoshop with the Camera Raw filter](adapters/photoshop_adapter/APP.md) (any Photoshop; the route for the cloud Lightroom app, which cannot be
+scripted) or in [Lightroom Classic](adapters/lightroom_adapter/APP.md) when installed. It first learns **your style** from photos you already edited
+(`camera_raw_bridge.py style learn <folder>`, or `lightroom_bridge.py style learn`) and starts every edit from it. Other harnesses can use the
+matching skills in `skills/`: `camera-raw`, `lightroom`, `photo-editing`, `photo-style`.
 
 ## Agentic Systems
 

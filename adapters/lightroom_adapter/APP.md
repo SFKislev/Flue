@@ -62,8 +62,8 @@ this Lightroom version supports; do not guess names.
 ## The user's style
 
 `style learn` reads the develop settings of photos the user **already edited and rated** (default: catalog, rating >= 4) and
-stores per-setting median / quartiles / how often the setting is used in `creative-adapters/lightroom-style-<name>.json`
-(next to the Flue session files; several named profiles are allowed). It also writes a short plain-language `summary`.
+stores per-setting median / quartiles / how often the setting is used in `creative-adapters/photo-style-<name>.json`
+(next to the Flue session files; several named profiles are allowed). The same profile is used by the Photoshop Camera Raw bridge. It also writes a short plain-language `summary`.
 
 ```
 LB style learn [--min-rating 4] [--scope catalog|selected|source|collection:NAME] [--pick pick] [--name default]
