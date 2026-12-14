@@ -26,6 +26,8 @@ ALIASES = {
     "houdini": "houdini",
     "illustrator": "illustrator",
     "indesign": "indesign",
+    "lightroom": "lightroom",
+    "lr": "lightroom",
     "photoshop": "photoshop",
     "powerpoint": "powerpoint",
     "premiere": "premiere",
@@ -45,6 +47,7 @@ BRIDGES = {
     "houdini": "houdini_bridge.py",
     "illustrator": "illustrator_bridge.py",
     "indesign": "indesign_bridge.py",
+    "lightroom": "lightroom_bridge.py",
     "photoshop": "photoshop_bridge.py",
     "powerpoint": "powerpoint_bridge.py",
     "premiere": "premiere_bridge.py",
@@ -75,6 +78,7 @@ CONTEXT_EXAMPLES = {
     "houdini": "context.py",
     "illustrator": "context.jsx",
     "indesign": "context.jsx",
+    "lightroom": "context.json",
     "photoshop": "context.jsx",
     "powerpoint": "context.py",
     "premiere": "context.jsx",
@@ -415,6 +419,36 @@ def packaged_setup_source():
         if candidate.exists():
             return candidate
     raise FileNotFoundError("Flue setup source not found.")
+
+
+def packaged_agent_sources():
+    """Subagent definitions shipped with Flue: (installed file name, source path)."""
+    out = []
+    for candidate in (ROOT / "flue" / "agents", ROOT / "agents"):
+        if candidate.is_dir():
+            for source in sorted(candidate.glob("*.md")):
+                out.append((f"flue-{source.name}", source))
+            break
+    return out
+
+
+def install_claude_agents(target_root, *, force):
+    ok = True
+    for name, source in packaged_agent_sources():
+        target = target_root / "agents" / name
+        if target.exists() and not force:
+            print(f"File already exists: {target}. Use --force to replace it.", file=sys.stderr)
+            ok = False
+            continue
+        ok = copy_file(source, target, force=True) and ok
+    return ok
+
+
+def uninstall_claude_agents(target_root):
+    removed = False
+    for name, _source in packaged_agent_sources():
+        removed = remove_file(target_root / "agents" / name) or removed
+    return removed
 
 
 def flue_install_info():
@@ -817,6 +851,7 @@ def install_claude_docs(args):
         memory = target_root / "CLAUDE.md"
         upsert_marked_block(memory, begin, end, block)
         print(memory)
+        ok = install_claude_agents(target_root, force=args.force) and ok
     else:
         for home in home_candidates():
             target_root = home / ".claude"
@@ -834,6 +869,7 @@ def install_claude_docs(args):
             memory = target_root / "CLAUDE.md"
             upsert_marked_block(memory, begin, end, block)
             print(memory)
+            ok = install_claude_agents(target_root, force=args.force) and ok
     return ok
 
 
@@ -1167,12 +1203,14 @@ def uninstall_claude_docs(args):
         removed = remove_named_markdown_files(target_root, ("flue", "softwire")) or removed
         removed = remove_named_dirs(target_root / "skills", ("flue", "softwire")) or removed
         removed = remove_flue_and_legacy_pointer_blocks(target_root / "CLAUDE.md") or removed
+        removed = uninstall_claude_agents(target_root) or removed
     else:
         for home in home_candidates():
             target_root = home / ".claude"
             removed = remove_named_markdown_files(target_root, ("flue", "softwire")) or removed
             removed = remove_named_dirs(target_root / "skills", ("flue", "softwire")) or removed
             removed = remove_flue_and_legacy_pointer_blocks(target_root / "CLAUDE.md") or removed
+            removed = uninstall_claude_agents(target_root) or removed
     return removed
 
 
