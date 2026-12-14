@@ -93,6 +93,7 @@ skin [--hue N] [--saturation N] [--lightness N] [--region L,T,R,B]... [--stack] 
 face --lift STOPS --region L,T,R,B...   brighten faces only (masked Exposure layer "Flue Face", up to 0.7 stops)
 background --darken STOPS --region L,T,R,B...   darken everything except the people (masked Exposure layer "Flue Background", up to 1 stop)
 sharpen [--strength light|medium|strong] [--amount N] [--radius PX] [--threshold N]   output sharpening on a stamped layer "Flue Sharpen"; run it last
+batch --source DIR --out DIR --recipe FILE [--suffix _v2] [--ext jpg,jpeg] [--limit N] [--recursive] [--dry-run] [--report FILE]   edit a whole folder into COPIES with a recipe
 acr Key=value ... [--no-smart]        EXPERIMENTAL: Camera Raw SMART FILTER; ignored by Photoshop 28.0.1, see docs/camera-raw.md
 shot [-o path] [--maxpx 1024]         JPEG preview of the active document (made from a duplicate; the document is untouched)
 save-as FILE [--format psd|tiff|jpeg] save a COPY to a new file; never overwrites
@@ -105,6 +106,16 @@ eval --stdin                          raw ExtendScript (helpers J, FAIL, NEEDDOC
 (Clarity, Texture, Dehaze, Temperature, Tint, HSL, colour grading, detail, effects, CameraProfile) comes back as `unsupported`: say so to the user, do not
 pretend it was applied. A second `adjust` replaces the first call's layers (use `--stack` to add instead). When it replaces earlier layers the result has a `note` instead of a brightness `warning`: `meanBefore` still included the old layers. The mapping approximates Lightroom's sliders with
 global curves, so judge the result with `shot`.
+
+### Batch: a whole folder in one command
+
+`batch` opens each photo, applies a recipe, saves a COPY (`NAME_v2.jpg`) into `--out`, and closes it without saving. It never writes to the originals, never
+overwrites an output, and skips photos whose output already exists, so run the same command again to resume. It stops after 3 failures in a row (usually a
+Photoshop dialog). Start with `--dry-run`, then `--limit 5`, look at the results, then run the rest. The recipe is JSON (see `recipes/safe-global.json`):
+`style` + `strength` (the learned style, without exposure), `settings` (Camera Raw names, as for `adjust`), `target_mean` + `max_ev` (exposure is set per
+photo from its measured brightness: `2.2 * log2(target / mean)`, clamped to +-`max_ev`, ignored under 0.1 stop), `grade` and `sharpen`. **Crop, skin, face and
+background are refused in a recipe**: they need a look at each photo, so they stay per-photo commands. Each photo takes several seconds, so a big folder is
+minutes to hours; use `--limit` to work in slices.
 
 ### Finishing: crop, grade, sharpen
 

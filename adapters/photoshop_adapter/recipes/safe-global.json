@@ -1,0 +1,9 @@
+{
+  "style": "default",
+  "strength": 0.8,
+  "settings": {"Contrast2012": 6, "Vibrance": 6},
+  "target_mean": 112,
+  "max_ev": 0.5,
+  "grade": {"warmth": 4},
+  "sharpen": "medium"
+}

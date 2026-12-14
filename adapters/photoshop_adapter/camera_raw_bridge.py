@@ -32,10 +32,11 @@ from shared import photo_style as ps  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import adjustments as adj  # noqa: E402
+import batch as batch_mod  # noqa: E402
 import finishing as fin  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
-COMMANDS = ("ctx", "open", "adjust", "crop", "grade", "skin", "face", "background", "sharpen", "acr", "shot", "save-as", "style", "eval")
+COMMANDS = ("ctx", "open", "adjust", "crop", "grade", "skin", "face", "background", "sharpen", "batch", "acr", "shot", "save-as", "style", "eval")
 RAW_EXTS = {".cr2", ".cr3", ".crw", ".nef", ".nrw", ".arw", ".srf", ".sr2", ".raf", ".orf", ".rw2", ".rwl", ".pef", ".srw", ".3fr", ".erf",
             ".kdc", ".mrw", ".x3f", ".iiq", ".dcr", ".mef", ".mos"}
 XMP_BEARING_EXTS = {".dng", ".jpg", ".jpeg", ".tif", ".tiff", ".psd", ".psb", ".png", ".webp", ".heic", ".jxl"}
@@ -540,6 +541,16 @@ def build_parser():
     p.add_argument("--amount", type=float, help="Unsharp Mask amount in percent (overrides the preset).")
     p.add_argument("--radius", type=float, help="Radius in pixels (default: preset scaled to the picture size).")
     p.add_argument("--threshold", type=float, help="Threshold, 0 to 255.")
+    p = sub.add_parser("batch", parents=[c], help="Edit a whole folder into COPIES with a recipe (adjust, grade, sharpen; per-photo exposure). Originals are never written; finished photos are skipped on a re-run.")
+    p.add_argument("--source", required=True, help="Folder with the photos.")
+    p.add_argument("--out", required=True, help="Folder for the edited copies (created if missing).")
+    p.add_argument("--recipe", required=True, help="Recipe JSON file; see batch.py.")
+    p.add_argument("--suffix", default="_v2", help="Added to each file name before .jpg (default _v2).")
+    p.add_argument("--ext", default=",".join(batch_mod.DEFAULT_EXTS), help="File types to edit, comma separated (default jpg,jpeg).")
+    p.add_argument("--recursive", action="store_true", help="Include sub-folders (the output folder is always skipped).")
+    p.add_argument("--limit", type=int, default=0, help="Edit at most this many photos in this run (0 = all).")
+    p.add_argument("--dry-run", action="store_true", help="List what would be edited and do nothing.")
+    p.add_argument("--report", help="Write a full JSON report to this new file.")
     p = sub.add_parser("acr", parents=[c], help="acr Key=value ...  Apply Camera Raw settings to the active layer as a smart filter. Experimental: Photoshop 28.0.1 ignores it.")
     p.add_argument("items", nargs="+", metavar="Key=value")
     p.add_argument("--no-smart", action="store_true", help="Do not convert the layer to a Smart Object first (the filter is then destructive).")
@@ -637,6 +648,9 @@ def main(argv=None):
         elif args.cmd == "sharpen":
             plan = fin.sharpen_plan(args.strength, args.amount, args.radius, args.threshold)
             res = run_jsx(fin.build_sharpen(plan, JSX_PRELUDE, jsx_literal), args.timeout)
+        elif args.cmd == "batch":
+            summary, batch_ok = batch_mod.run(sys.modules[__name__], ps, args)
+            return ok(summary) if batch_ok else fail(summary)
         elif args.cmd == "acr":
             settings = parse_settings(args.items)
             res = run_jsx(build_acr(settings, not args.no_smart), args.timeout)

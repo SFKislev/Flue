@@ -36,6 +36,9 @@ With Lightroom Classic the same flow uses `LB find/get/dev/preset/shot`; send a 
 
 ## Batches
 
+For many photos use `CR batch --source DIR --out DIR --recipe FILE` (see `recipes/safe-global.json`): one command edits the folder into copies, scales exposure per photo, and never writes to the originals. Order: `--dry-run`, then `--limit 5` and look at the results, then the rest (re-run to resume). Batch is for the safe global edits only. Do the best frames one by one with the full finish (grade, skin, face, background, crop with `--keep`, sharpen), after culling to a shortlist the user approves.
+
+
 Edit one hero frame, then give the others the same moves (`adjust` with the same settings; adjust exposure per frame), spot-checking three or four with `shot`. Say the count and the planned settings before touching more than ~20 photos.
 
 ## Safety
