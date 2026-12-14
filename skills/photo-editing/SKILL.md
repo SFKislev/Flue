@@ -17,7 +17,8 @@ The human asks to edit, fix, grade, retouch, match or "make this look good" for 
 4a. **Faces, only if needed.** If skin has a cast or looks too red or dark, `CR skin --saturation -8 --region L,T,R,B` for each face (small moves; never change anyone's complexion). Run it after `grade`.
 4a2. **Local light, subtle.** `CR face --lift 0.3 --region ...` to bring faces up, `CR background --darken 0.3 --region ...` (regions around the people, head to feet) to let the room fall back. Look at the `shot`; undo if there is a halo or an obvious light.
 4b. **Finish: grade, crop, sharpen (in that order).** `CR grade --warmth 8 --tint -3` (subtle: a few points), `CR crop --ratio 4:5 --focus 0.45,0.5` or `--straighten 1.2` for a tilted horizon (propose it to the user, apply, `shot`, keep it only on their yes; never crop through people: pass each person or group from the `shot` as `--keep L,T,R,B`, and a horizon sloping down to the right needs a negative `--straighten`), then `CR sharpen --strength medium` last. `adjust` and `grade` delete a stale sharpen layer, so re-run `sharpen` after them.
-5. **Make a shoot consistent.** Edit one hero frame, give the others the same settings (adjusting exposure per frame), spot-check three or four.
+5. **Make a shoot consistent.** For a folder, `CR batch --source DIR --out DIR --recipe FILE --dry-run`, then `--limit 5`, check the results, then the rest. It scales exposure per photo and saves copies only; crops and anything with people stay per photo.
+Edit one hero frame, give the others the same settings (adjusting exposure per frame), spot-check three or four.
 6. **Pixel work last.** Retouching, removals and compositing with `photoshop_bridge.py` on layers, after the Camera Raw look is set.
 7. **Hand back.** `CR save-as NEW_FILE` (a copy; never overwrites). Report what changed in photographic terms and how to undo (Ctrl/Cmd+Z per command).
 
