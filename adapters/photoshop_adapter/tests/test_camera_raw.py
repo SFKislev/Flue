@@ -25,6 +25,7 @@ sys.path.insert(0, str(ADAPTER))
 
 import adjustments as adj  # noqa: E402
 import camera_raw_bridge as cr  # noqa: E402
+import finishing as fin  # noqa: E402
 
 BRIDGE = ADAPTER / "camera_raw_bridge.py"
 NODE = shutil.which("node")
@@ -333,6 +334,47 @@ class ShellTest(unittest.TestCase):
         code, out, _ = self.cli("adjust", "--clear", result={"ok": True, "removed": 1})
         self.assertEqual((code, out["removed"]), (0, 1))
         self.assertIn("Flue: remove adjustments", self.log.read_text())
+    def test_crop_sends_plan_and_validates(self):
+        code, out, _ = self.cli("crop", "--ratio", "4:5", "--focus", "0.4,0.5", "--straighten", "-1.5",
+                                result={"ok": True, "before": [6000, 4000], "after": [3100, 3875], "box": [1, 2, 3, 4], "straightened": -1.5})
+        self.assertEqual(code, 0)
+        self.assertEqual(out["after"], [3100, 3875])
+        self.assertNotIn("warnings", out)
+        self.assertIn('"ratio":[4.0,5.0]', self.log.read_text().replace(" ", ""))
+        for bad in (["crop"], ["crop", "--ratio", "banana"], ["crop", "--zoom", "9"], ["crop", "--straighten", "80"],
+                    ["crop", "--box", "0.5,0,0.2,1"], ["crop", "--box", "0,0,1,1", "--ratio", "1:1"], ["crop", "--focus", "2,0"]):
+            code, _, err = self.cli(*bad)
+            self.assertEqual((code, err["code"]), (1, "BAD_INPUT"), bad)
+
+    def test_crop_warns_about_big_straighten(self):
+        _, out, _ = self.cli("crop", "--straighten", "20", result={"ok": True})
+        self.assertIn("crops away", out["warnings"][0])
+
+    def test_grade_sends_color_balance_and_validates(self):
+        code, out, _ = self.cli("grade", "--warmth", "20", "--tint", "-10", result={"ok": True, "layer": "Flue Grade", "replaced": 0})
+        self.assertEqual(code, 0)
+        self.assertEqual(out["grade"]["midtones"], [6, 3, -6])
+        self.assertIn("ADJ_COLORBALANCE([0, 0, 0], [6, 3, -6], [0, 0, 0]", self.log.read_text())
+        self.cli("grade", "--warmth", "5", "--stack")
+        self.assertIn("false ? REMOVE_FLUE", self.log.read_text())
+        for bad in (["grade"], ["grade", "--warmth", "400"], ["grade", "--shadows", "1,2"], ["grade", "--shadows", "0,0,500"]):
+            code, _, err = self.cli(*bad)
+            self.assertEqual((code, err["code"]), (1, "BAD_INPUT"), bad)
+
+    def test_sharpen_sends_plan_and_validates(self):
+        code, out, _ = self.cli("sharpen", "--strength", "strong", result={"ok": True, "layer": "Flue Sharpen", "amount": 120})
+        self.assertEqual(code, 0)
+        self.assertIn('"amount":120', self.log.read_text().replace(" ", ""))
+        for bad in (["sharpen", "--amount", "0"], ["sharpen", "--radius", "50"], ["sharpen", "--threshold", "300"]):
+            code, _, err = self.cli(*bad)
+            self.assertEqual((code, err["code"]), (1, "BAD_INPUT"), bad)
+
+    def test_adjust_clear_removes_every_flue_layer(self):
+        self.cli("adjust", "--clear", result={"ok": True, "removed": 0})
+        script = self.log.read_text()
+        for name in adj.LAYER_NAMES:
+            self.assertIn(name, script)
+
 
 class AdjustmentPlanTest(unittest.TestCase):
     def test_exposure_goes_to_an_exposure_layer_in_stops(self):
@@ -438,6 +480,112 @@ class AdjustScriptTest(unittest.TestCase):
     def test_no_document(self):
         r, _ = run_node(self.build({"Exposure2012": 0.3}), noDocument=True)
         self.assertEqual((r["ok"], r["code"]), (False, "NO_DOCUMENT"))
+
+
+def fin_inscribed(w, h, deg):
+    import math
+    t = math.radians(abs(deg))
+    return 1 / (math.cos(t) + math.sin(t) * max(w / h, h / w))
+
+
+class FinishingTest(unittest.TestCase):
+    """crop / grade / sharpen scripts against the fake Photoshop. Descriptor keys for Color Balance and Stamp Visible are
+    from memory and unverified on a live Photoshop; these tests prove the logic, not that Photoshop accepts them."""
+
+    def crop(self, **kw):
+        args = dict(ratio=None, focus=None, zoom=1.0, box=None, straighten=0.0)
+        args.update(kw)
+        return fin.build_crop(fin.crop_plan(args["ratio"], args["focus"], args["zoom"], args["box"], args["straighten"]), cr.JSX_PRELUDE, cr.jsx_literal)
+
+    def test_scripts_parse(self):
+        for s in (self.crop(ratio=(4, 5)), fin.build_grade(fin.grade_plan(10, 0, None, None, None), True, cr.JSX_PRELUDE, cr.jsx_literal),
+                  fin.build_sharpen(fin.sharpen_plan("medium", None, None, None), cr.JSX_PRELUDE, cr.jsx_literal)):
+            r, _ = run_node(s)
+            self.assertNotIsInstance(r, str, r)
+
+    def test_crop_four_five_is_centred_and_one_history_step(self):
+        r, calls = run_node(self.crop(ratio=(4, 5)))
+        self.assertEqual((r["ok"], r["before"], r["after"], r["box"]), (True, [6000, 4000], [3200, 4000], [1400, 0, 4600, 4000]))
+        self.assertEqual([c["label"] for c in calls if c["name"] == "suspendHistory"], ["Flue: crop"])
+        crop = next(c for c in calls if c["name"] == "crop")
+        self.assertEqual(crop["units"], "Units.PIXELS")
+
+    def test_crop_focus_is_clamped_inside_the_picture(self):
+        r, _ = run_node(self.crop(ratio=(1, 1), focus=(0.0, 0.5)))
+        self.assertEqual(r["box"], [0, 0, 4000, 4000])
+        r, _ = run_node(self.crop(ratio=(1, 1), focus=(1.0, 0.5)))
+        self.assertEqual(r["box"], [2000, 0, 6000, 4000])
+
+    def test_crop_zoom_and_box(self):
+        r, _ = run_node(self.crop(zoom=2.0))
+        self.assertEqual(r["box"], [1500, 1000, 4500, 3000])
+        r, _ = run_node(self.crop(box=(0.1, 0.25, 0.9, 0.75)))
+        self.assertEqual((r["box"], r["after"]), ([600, 1000, 5400, 3000], [4800, 2000]))
+
+    def test_straighten_rotates_then_trims_empty_corners(self):
+        r, calls = run_node(self.crop(straighten=2.0))
+        self.assertEqual([c["deg"] for c in calls if c["name"] == "rotateCanvas"], [2.0])
+        self.assertEqual(r["straightened"], 2.0)
+        w, h = r["after"]
+        self.assertAlmostEqual(w / h, 1.5, places=2)       # same aspect as the original
+        self.assertLess(w, 6000)
+        self.assertAlmostEqual(w, 6000 * fin_inscribed(6000, 4000, 2.0), delta=2)
+
+    def test_straighten_with_ratio_stays_inside_the_trimmed_area(self):
+        r, _ = run_node(self.crop(ratio=(1, 1), straighten=3.0))
+        w, h = r["after"]
+        self.assertEqual(w, h)
+        self.assertLess(h, 4000)
+
+    def test_ruler_units_restored(self):
+        r, calls = run_node(self.crop(ratio=(1, 1)) + "\napp.preferences.rulerUnits;")
+        self.assertEqual(r, "Units.POINTS")
+
+    def test_crop_without_document(self):
+        r, _ = run_node(self.crop(ratio=(1, 1)), noDocument=True)
+        self.assertEqual((r["ok"], r["code"]), (False, "NO_DOCUMENT"))
+
+    def test_grade_plan_maps_warmth_tint_and_rgb_shifts(self):
+        g = fin.grade_plan(20, -10, "0,0,8", None, "5,-4,0")
+        self.assertEqual(g["shadows"], [0, 0, 8])
+        self.assertEqual(g["midtones"], [6, 3, -6])
+        self.assertEqual(g["highlights"], [5, 4, 0])       # green +/- is stored as magenta-green, so the sign flips
+        self.assertEqual(fin.grade_plan(100, 0, None, None, None)["midtones"], [30, 0, -30])
+        with self.assertRaises(ValueError):
+            fin.grade_plan(0, 0, None, None, None)
+
+    def test_grade_layer_descriptor_replaces_old_grade_and_sharpen(self):
+        g = fin.grade_plan(10, 0, None, None, None)
+        r, calls = run_node(fin.build_grade(g, True, cr.JSX_PRELUDE, cr.jsx_literal), existingLayers=["Flue Grade", "Flue Exposure", "Flue Sharpen"])
+        self.assertEqual((r["ok"], r["layer"], r["replaced"]), (True, "Flue Grade", 2))
+        self.assertEqual(sorted(c["layer"] for c in calls if c["name"] == "removeLayer"), ["Flue Grade", "Flue Sharpen"])
+        mk = next(c for c in calls if c["name"] == "executeAction" and c["id"] == "c:Mk  ")
+        kind = next(i for i in next(i for i in mk["items"] if i[1] == "c:Usng")[3] if i[1] == "c:Type")
+        self.assertEqual(kind[2], "c:ClrB")
+        lists = {i[1]: i[2] for i in kind[3] if i[0] == "list"}
+        self.assertEqual(lists["c:MdtL"], [3, 0, -3])
+        self.assertEqual(lists["c:ShdL"], [0, 0, 0])
+        self.assertIn(["bool", "c:PrsL", True], kind[3])
+        self.assertEqual([c["label"] for c in calls if c["name"] == "suspendHistory"], ["Flue: colour grade"])
+
+    def test_sharpen_stamps_visible_and_scales_radius(self):
+        plan = fin.sharpen_plan("medium", None, None, None)
+        r, calls = run_node(fin.build_sharpen(plan, cr.JSX_PRELUDE, cr.jsx_literal), existingLayers=["Flue Sharpen"])
+        self.assertEqual((r["ok"], r["layer"], r["amount"], r["threshold"], r["replaced"]), (True, "Flue Sharpen", 80, 2, 1))
+        self.assertEqual(r["radius"], 1.6)                 # 0.8 px at 3000 px, doubled for a 6000 px long edge
+        merge = next(c for c in calls if c["name"] == "executeAction" and c["id"] == "mergeVisible")
+        self.assertEqual(merge["items"], [["bool", "c:Dplc", True]])
+        usm = next(c for c in calls if c["name"] == "applyUnSharpMask")
+        self.assertEqual((usm["layer"], usm["amount"], usm["radius"], usm["threshold"]), ("Flue Sharpen", 80, 1.6, 2))
+
+    def test_sharpen_explicit_radius_wins(self):
+        r, _ = run_node(fin.build_sharpen(fin.sharpen_plan("light", 40, 0.7, 5), cr.JSX_PRELUDE, cr.jsx_literal))
+        self.assertEqual((r["amount"], r["radius"], r["threshold"]), (40, 0.7, 5))
+
+    def test_adjust_replaces_sharpen_but_not_grade(self):
+        r, calls = run_node(adj.build_adjust(adj.plan({"Exposure2012": 0.3}), True, cr.jsx_literal, cr.JSX_PRELUDE),
+                            existingLayers=["Flue Grade", "Flue Sharpen", "Flue Exposure"])
+        self.assertEqual(sorted(c["layer"] for c in calls if c["name"] == "removeLayer"), ["Flue Exposure", "Flue Sharpen"])
 
 
 if __name__ == "__main__":
