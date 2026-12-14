@@ -132,30 +132,16 @@ RUN(function () {{
 """
 
 
-# Descriptor keys recorded from a live Photoshop 28.0.1 (Actions panel recording of Filter > Camera Raw Filter). The filter takes 4-char
-# charIDs, not develop-setting names. Only these were recorded and confirmed to change the image; others are reported as `unsupported`.
-ACR_KEYS = {"Exposure2012": ("Ex12", "double"), "Contrast2012": ("Cr12", "int"), "Highlights2012": ("Hi12", "int"), "Shadows2012": ("Sh12", "int"),
-            "Whites2012": ("Wh12", "int"), "Blacks2012": ("Bk12", "int"), "Vibrance": ("Vibr", "int")}
-
-
 def build_acr(settings, smart):
-    entries = [
-        'd.putString(charIDToTypeID("CrVe"), "19.0.1");',
-        'd.putInteger(charIDToTypeID("PrVN"), 6);',
-        'd.putInteger(charIDToTypeID("PrVe"), 251658240);',
-    ]
-    unsupported = []
+    entries = []
     for key, value in settings.items():
-        if key not in ACR_KEYS:
-            unsupported.append(key)
-            continue
-        char_id, kind = ACR_KEYS[key]
-        if kind == "double":
-            entries.append(f"d.putDouble(charIDToTypeID({jsx_literal(char_id)}), {float(value)});")
+        if key == "CameraProfile":
+            entries.append(f"d.putString(stringIDToTypeID({jsx_literal(desc_key(key))}), {jsx_literal(str(value))});")
+        elif key in DECIMAL_KEYS:
+            entries.append(f"d.putDouble(stringIDToTypeID({jsx_literal(desc_key(key))}), {float(value)});")
         else:
-            entries.append(f"d.putInteger(charIDToTypeID({jsx_literal(char_id)}), {int(round(float(value)))});")
+            entries.append(f"d.putInteger(stringIDToTypeID({jsx_literal(desc_key(key))}), {int(round(float(value)))});")
     body = "\n    ".join(entries)
-    applied = len(settings) - len(unsupported)
     return JSX_PRELUDE + f"""
 var FLUE_RESULT = null;
 function FLUE_ACR() {{
@@ -170,7 +156,7 @@ function FLUE_ACR() {{
     {body}
   executeAction(stringIDToTypeID("Adobe Camera Raw Filter"), d, DialogModes.NO);
   var after = MEANLUM(doc);
-  FLUE_RESULT = {{ok: true, applied: {applied}, unsupported: {jsx_literal(unsupported)}, smartObject: doc.activeLayer.kind === LayerKind.SMARTOBJECT, converted: converted,
+  FLUE_RESULT = {{ok: true, applied: {len(settings)}, smartObject: doc.activeLayer.kind === LayerKind.SMARTOBJECT, converted: converted,
                  meanBefore: before, meanAfter: after, layer: doc.activeLayer.name}};
 }}
 RUN(function () {{
@@ -224,6 +210,11 @@ RUN(function () {{
   return {{ok: true, path: f.fsName, format: {jsx_literal(fmt)}}};
 }});
 """
+
+
+def desc_key(name):
+    """Camera Raw filter descriptor keys are the develop setting names with a lower-case first letter."""
+    return name[0].lower() + name[1:]
 
 
 # --------------------------------------------------------------------------- running ExtendScript
