@@ -86,7 +86,10 @@ It builds ExtendScript and sends it through `photoshop_bridge.py` (same contract
 ctx                                   Photoshop version, active document (size, mode, bits, layers, mean luminance)
 open FILE [--keep-settings]           open a photo; raw files open with Camera Raw defaults, no dialog
 adjust Key=value ... [--stack]        apply develop settings as adjustment layers (default engine; non-destructive, one history step)
-adjust --clear                        remove the layers `adjust` created (Flue Exposure / Flue Tone / Flue Color)
+adjust --clear                        remove every Flue layer (Exposure / Tone / Color / Grade / Sharpen)
+crop [--ratio 4:5] [--focus X,Y] [--zoom Z] [--box L,T,R,B] [--straighten DEG]   crop / straighten the open document (one undo step)
+grade [--warmth N] [--tint N] [--shadows R,G,B] [--midtones R,G,B] [--highlights R,G,B] [--stack]   colour grade (Color Balance layer "Flue Grade")
+sharpen [--strength light|medium|strong] [--amount N] [--radius PX] [--threshold N]   output sharpening on a stamped layer "Flue Sharpen"; run it last
 acr Key=value ... [--no-smart]        EXPERIMENTAL: Camera Raw SMART FILTER; ignored by Photoshop 28.0.1, see docs/camera-raw.md
 shot [-o path] [--maxpx 1024]         JPEG preview of the active document (made from a duplicate; the document is untouched)
 save-as FILE [--format psd|tiff|jpeg] save a COPY to a new file; never overwrites
@@ -99,6 +102,25 @@ eval --stdin                          raw ExtendScript (helpers J, FAIL, NEEDDOC
 (Clarity, Texture, Dehaze, Temperature, Tint, HSL, colour grading, detail, effects, CameraProfile) comes back as `unsupported`: say so to the user, do not
 pretend it was applied. A second `adjust` replaces the first call's layers (use `--stack` to add instead). When it replaces earlier layers the result has a `note` instead of a brightness `warning`: `meanBefore` still included the old layers. The mapping approximates Lightroom's sliders with
 global curves, so judge the result with `shot`.
+
+### Finishing: crop, grade, sharpen
+
+Order matters: **adjust -> grade -> crop -> sharpen**. Sharpening is a stamp of what is visible, so `adjust` and `grade` delete a stale "Flue Sharpen"
+layer when they run, and `sharpen` replaces its own earlier layer.
+
+- `crop` works on the open document in one History step with the ruler in pixels (restored afterwards). `--ratio 4:5` takes the largest such frame;
+  `--focus 0.4,0.5` centres it on that point (fractions of width and height; the frame stays inside the picture); `--zoom 1.5` tightens it; `--box` gives
+  exact fractions instead. `--straighten 1.5` rotates clockwise (negative = anticlockwise) and trims the empty corners to the largest same-shape rectangle,
+  then `--ratio`/`--zoom`/`--focus` apply inside that area. Above 10 degrees the result carries a `warnings` entry. Cropping deletes pixels from the open
+  document (Ctrl/Cmd+Z undoes it); the file on disk is only changed by `save-as`, which writes a new file. **Show the user the crop (`shot`) and get a yes
+  before saving it**, and never crop unasked.
+- `grade --warmth 20 --tint -5` shifts the midtones warmer (positive) or cooler, and toward magenta (positive tint) or green; `--shadows 0,0,8` adds blue to the shadows (R,G,B, each -100..100, with "preserve
+  luminosity" on). One layer, "Flue Grade", replaced by the next `grade`.
+- `sharpen` is for the final size: it stamps the visible image, names the layer "Flue Sharpen" and runs Unsharp Mask (radius scales with the picture's long edge
+  unless `--radius` is given). Save the sharpened copy at the size you sharpened for; if the picture will be resized later, sharpen after resizing.
+
+These three have only been run against a simulated Photoshop. The Color Balance and Stamp Visible descriptors are from memory: on first use, check the
+result with `shot` and the Layers panel, and report a failure rather than retrying blindly.
 
 `adjust` and `acr` use Lightroom's develop setting names: `Exposure2012` (-5..5), `Contrast2012`, `Highlights2012`, `Shadows2012`, `Whites2012`,
 `Blacks2012`, `Texture`, `Clarity2012`, `Dehaze`, `Vibrance`, `Saturation` (-100..100), `Temperature`, `Tint`,
