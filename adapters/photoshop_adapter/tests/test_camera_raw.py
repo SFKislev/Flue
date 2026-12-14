@@ -248,8 +248,8 @@ class ShellTest(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertNotIn("warning", out)
         script = self.log.read_text()
-        self.assertIn('stringIDToTypeID("exposure2012"), 0.3', script)
-        self.assertIn('stringIDToTypeID("contrast2012"), 10)', script)
+        self.assertIn('charIDToTypeID("Ex12"), 0.3', script)
+        self.assertIn('charIDToTypeID("Cr12"), 10)', script)
         for bad, msg in (("Exposure2012=9", "outside"), ("Contrast2012=abc", "number"), ("Nope=1", "Unknown"), ("Exposure2012", "Key=value")):
             code, _, err = self.cli("acr", bad)
             self.assertEqual((code, err["code"]), (1, "BAD_INPUT"))
