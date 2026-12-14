@@ -32,6 +32,7 @@ function makeDoc(name, w, h) {
     selection: {
       select(pts, type, feather, aa) { log('select', { points: pts.length, type, feather, aa, box: [Math.min(...pts.map((p) => p[0])), Math.min(...pts.map((p) => p[1])), Math.max(...pts.map((p) => p[0])), Math.max(...pts.map((p) => p[1]))] }); },
       deselect() { log('deselect'); },
+      invert() { log('invertSelection'); },
     },
     suspendHistory(label, code) { log('suspendHistory', { label }); vm.runInContext(code, ctx); },
   };

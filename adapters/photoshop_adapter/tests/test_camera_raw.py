@@ -387,6 +387,18 @@ class ShellTest(unittest.TestCase):
             code, _, err = self.cli(*bad)
             self.assertEqual((code, err["code"]), (1, "BAD_INPUT"), bad)
 
+    def test_face_and_background_validate_and_send(self):
+        code, out, _ = self.cli("face", "--lift", "0.3", "--region", "0.1,0.2,0.3,0.5", result={"ok": True, "masked": 1})
+        self.assertEqual(code, 0)
+        self.assertIn('"lift": 0.3', self.log.read_text())
+        code, out, _ = self.cli("background", "--darken", "0.4", "--region", "0.05,0.1,0.95,1.0", result={"ok": True, "masked": 1})
+        self.assertEqual(code, 0)
+        self.assertIn("invert()", self.log.read_text())
+        for bad in (["face", "--lift", "0.9", "--region", "0.1,0.2,0.3,0.5"], ["background", "--darken", "2", "--region", "0.1,0.2,0.3,0.5"],
+                    ["face", "--lift", "0.3", "--region", "0.5,0.5,0.2,0.9"]):
+            code, _, err = self.cli(*bad)
+            self.assertEqual((code, err["code"]), (1, "BAD_INPUT"), bad)
+
     def test_adjust_clear_removes_every_flue_layer(self):
         self.cli("adjust", "--clear", result={"ok": True, "removed": 0})
         script = self.log.read_text()
@@ -645,6 +657,56 @@ class FinishingTest(unittest.TestCase):
     def test_skin_without_regions_makes_no_mask(self):
         _, calls = run_node(self.skin())
         self.assertFalse([c for c in calls if c["name"] in ("select", "addMask")])
+
+    def face(self, lift=0.3, regions=((0.1, 0.2, 0.3, 0.5),), replace=True):
+        return fin.build_face(fin.face_plan(lift, [list(r) for r in regions]), replace, cr.JSX_PRELUDE, cr.jsx_literal)
+
+    def background(self, darken=0.4, regions=((0.05, 0.15, 0.95, 1.0),), replace=True):
+        return fin.build_background(fin.background_plan(darken, [list(r) for r in regions]), replace, cr.JSX_PRELUDE, cr.jsx_literal)
+
+    def exposure_of(self, calls):
+        mk = next(c for c in calls if c["name"] == "executeAction" and c["id"] == "c:Mk  " and any(i[1] == "c:Usng" for i in c["items"]))
+        kind = next(i for i in next(i for i in mk["items"] if i[1] == "c:Usng")[3] if i[1] == "c:Type")
+        self.assertEqual(kind[2], "exposure")
+        return next(i for i in kind[3] if i[1] == "c:Exps")[2]
+
+    def test_face_lift_is_a_masked_exposure_layer(self):
+        r, calls = run_node(self.face(0.3, [(0.1, 0.2, 0.3, 0.5), (0.4, 0.2, 0.6, 0.5)]), existingLayers=["Flue Face", "Flue Sharpen", "Flue Skin"])
+        self.assertEqual((r["ok"], r["layer"], r["masked"], r["replaced"]), (True, "Flue Face", 2, 2))
+        self.assertEqual(self.exposure_of(calls), 0.3)
+        self.assertEqual([c["type"] for c in calls if c["name"] == "select"], ["REPLACE", "EXTEND"])
+        names = [c["name"] for c in calls]
+        self.assertNotIn("invertSelection", names)
+        self.assertEqual(names.count("addMask"), 1)
+        self.assertEqual(sorted(c["layer"] for c in calls if c["name"] == "removeLayer"), ["Flue Face", "Flue Sharpen"])   # skin untouched
+        self.assertEqual([c["label"] for c in calls if c["name"] == "suspendHistory"], ["Flue: face lift"])
+
+    def test_background_darkens_outside_the_people(self):
+        r, calls = run_node(self.background(0.4), existingLayers=["Flue Background", "Flue Face"])
+        self.assertEqual((r["ok"], r["layer"], r["masked"], r["replaced"]), (True, "Flue Background", 1, 1))
+        self.assertEqual(self.exposure_of(calls), -0.4)
+        names = [c["name"] for c in calls]
+        self.assertEqual(names.count("invertSelection"), 1)
+        self.assertLess(names.index("select"), names.index("invertSelection"))
+        self.assertLess(names.index("invertSelection"), names.index("addMask"))
+        sel = next(c for c in calls if c["name"] == "select")
+        self.assertGreater(sel["feather"], 100)                                           # wide, soft edge: 0.45 of the region's short radius
+        self.assertEqual([c["label"] for c in calls if c["name"] == "suspendHistory"], ["Flue: background"])
+        self.assertEqual([c["layer"] for c in calls if c["name"] == "removeLayer"], ["Flue Background"])
+
+    def test_face_and_background_plans_are_limited(self):
+        for bad in ((0.9, [[0, 0, 0.5, 0.5]]), (0, [[0, 0, 0.5, 0.5]]), (0.3, [])):
+            with self.assertRaises(ValueError):
+                fin.face_plan(*bad)
+        for bad in ((1.5, [[0, 0, 1, 1]]), (0, [[0, 0, 1, 1]]), (-0.2, [[0, 0, 1, 1]]), (0.3, [])):
+            with self.assertRaises(ValueError):
+                fin.background_plan(*bad)
+
+    def test_adjust_leaves_face_and_background_but_clear_removes_them(self):
+        _, calls = run_node(adj.build_adjust(adj.plan({"Exposure2012": 0.3}), True, cr.jsx_literal, cr.JSX_PRELUDE), existingLayers=["Flue Face", "Flue Background"])
+        self.assertFalse([c for c in calls if c["name"] == "removeLayer"])
+        r, _ = run_node(adj.build_clear(cr.JSX_PRELUDE, cr.jsx_literal), existingLayers=["Flue Face", "Flue Background", "Keep me"])
+        self.assertEqual(r["removed"], 2)
 
     def test_skin_stack_keeps_the_earlier_layer(self):
         r, calls = run_node(self.skin(replace=False), existingLayers=["Flue Skin"])
