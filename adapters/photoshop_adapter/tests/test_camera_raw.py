@@ -23,6 +23,7 @@ REPO = ADAPTER.parents[1]
 sys.path.insert(0, str(REPO))
 sys.path.insert(0, str(ADAPTER))
 
+import adjustments as adj  # noqa: E402
 import camera_raw_bridge as cr  # noqa: E402
 
 BRIDGE = ADAPTER / "camera_raw_bridge.py"
@@ -218,6 +219,16 @@ class StyleLearningTest(unittest.TestCase):
         self.assertEqual(profile["source"]["kind"], "xmp")
 
 
+    def test_style_apply_defaults_to_adjustment_layers(self):
+        self.make_shoot()
+        self.cli("style", "learn", str(self.root / "shoot"), "--name", "eng")
+        _, dry, _ = self.cli("style", "apply", "--name", "eng", "--dry-run", "--with-exposure")
+        self.assertEqual(dry["engine"], "adjust")
+        self.assertIn("Flue Exposure", dry["layers"])
+        _, dry, _ = self.cli("style", "apply", "--name", "eng", "--dry-run", "--engine", "acr")
+        self.assertEqual(dry["engine"], "acr")
+        self.assertNotIn("layers", dry)
+
 class ShellTest(unittest.TestCase):
     """The real bridge with a fake photoshop_bridge.py that prints a canned envelope."""
 
@@ -284,6 +295,142 @@ class ShellTest(unittest.TestCase):
         self.assertIn("flue-photoshop", self.log.read_text())
         code, out, _ = self.cli("eval", "RUN(function(){ return {ok:true}; });", result={"ok": True, "v": 1})
         self.assertEqual(out["v"], 1)
+
+
+    def test_adjust_sends_layers_and_reports_unsupported(self):
+        code, out, _ = self.cli("adjust", "Exposure2012=0.3", "Clarity2012=10",
+                                result={"ok": True, "layers": ["Flue Exposure"], "meanBefore": 90.67, "meanAfter": 98.97})
+        self.assertEqual(code, 0)
+        self.assertEqual(out["unsupported"], ["Clarity2012"])
+        self.assertNotIn("warning", out)
+        script = self.log.read_text()
+        self.assertIn("ADJ_EXPOSURE(0.3, \"Flue Exposure\")", script)
+        self.assertNotIn("Camera Raw Filter", script)
+
+    def test_adjust_warns_when_brightness_did_not_move(self):
+        _, out, _ = self.cli("adjust", "Exposure2012=0.3", result={"ok": True, "layers": ["Flue Exposure"], "meanBefore": 90, "meanAfter": 90})
+        self.assertIn("did not change", out["warning"])
+
+    def test_adjust_with_nothing_supported_or_bad_input(self):
+        code, _, err = self.cli("adjust", "Clarity2012=10")
+        self.assertEqual((code, err["code"]), (1, "NOTHING_TO_APPLY"))
+        self.assertEqual(err["unsupported"], ["Clarity2012"])
+        code, _, err = self.cli("adjust")
+        self.assertEqual(err["code"], "BAD_INPUT")
+        code, _, err = self.cli("adjust", "Exposure2012=9")
+        self.assertEqual(err["code"], "BAD_INPUT")
+
+    def test_adjust_stack_and_clear_flags(self):
+        self.cli("adjust", "Exposure2012=0.3", "--stack")
+        self.assertIn("var removed = false ?", self.log.read_text())
+        code, out, _ = self.cli("adjust", "--clear", result={"ok": True, "removed": 1})
+        self.assertEqual((code, out["removed"]), (0, 1))
+        self.assertIn("Flue: remove adjustments", self.log.read_text())
+
+class AdjustmentPlanTest(unittest.TestCase):
+    def test_exposure_goes_to_an_exposure_layer_in_stops(self):
+        p = adj.plan({"Exposure2012": 0.3})
+        self.assertEqual(p["layers"], [{"name": "Flue Exposure", "kind": "exposure", "exposure": 0.3}])
+        self.assertEqual(p["unsupported"], [])
+
+    def test_tone_settings_share_one_curves_layer(self):
+        p = adj.plan({"Contrast2012": 20, "Shadows2012": 30, "Highlights2012": -40, "Whites2012": 10, "Blacks2012": -10})
+        self.assertEqual([layer["kind"] for layer in p["layers"]], ["curves"])
+        pts = dict(p["layers"][0]["points"])
+        self.assertGreater(pts[64], 64 - 5 + 8)          # shadows lifted by more than contrast pulls them down
+        self.assertLess(pts[192], 192 + 5)               # highlights pulled down
+        xs = [x for x, _ in p["layers"][0]["points"]]
+        self.assertEqual(xs, sorted(set(xs)))            # strictly increasing inputs
+        ys = [y for _, y in p["layers"][0]["points"]]
+        self.assertEqual(ys, sorted(ys))                 # the curve never folds back
+        self.assertTrue(all(0 <= v <= 255 for v in xs + ys))
+
+    def test_blacks_and_whites_move_the_end_points(self):
+        pts = dict(adj.curve_points({"Blacks2012": 50, "Whites2012": -50}))
+        self.assertEqual(pts[0], 10.0)                   # lifted black point
+        self.assertEqual(pts[255], 245.0)                # lowered white point
+        pts = dict(adj.curve_points({"Blacks2012": -50, "Whites2012": 50}))
+        self.assertEqual(pts[10.0], 0)                   # crushed blacks
+        self.assertEqual(pts[245.0], 255)                # pulled-in white point
+
+    def test_vibrance_and_saturation_share_a_vibrance_layer(self):
+        p = adj.plan({"Vibrance": 12.4, "Saturation": -5})
+        self.assertEqual(p["layers"], [{"name": "Flue Color", "kind": "vibrance", "vibrance": 12, "saturation": -5}])
+
+    def test_unsupported_settings_are_reported_not_dropped(self):
+        p = adj.plan({"Exposure2012": 0.2, "Clarity2012": 10, "Temperature": 5500, "HueAdjustmentRed": 4, "CameraProfile": "x"})
+        self.assertEqual([layer["kind"] for layer in p["layers"]], ["exposure"])
+        self.assertEqual(p["unsupported"], ["CameraProfile", "Clarity2012", "HueAdjustmentRed", "Temperature"])
+
+    def test_zero_values_make_no_layers(self):
+        self.assertEqual(adj.plan({"Exposure2012": 0, "Contrast2012": 0, "Vibrance": 0})["layers"], [])
+
+
+@unittest.skipIf(NODE is None, "node is required to execute the generated ExtendScript")
+class AdjustScriptTest(unittest.TestCase):
+    def build(self, settings, replace=True):
+        return adj.build_adjust(adj.plan(settings), replace, cr.jsx_literal, cr.JSX_PRELUDE)
+
+    def mk_calls(self, calls):
+        return [c for c in calls if c["name"] == "executeAction" and c["id"] == "c:Mk  "]
+
+    def test_scripts_parse(self):
+        for s in (self.build({"Exposure2012": 0.3, "Contrast2012": 10, "Vibrance": 5}), adj.build_clear(cr.JSX_PRELUDE, cr.jsx_literal)):
+            r, _ = run_node(s)
+            self.assertNotIsInstance(r, str, r)
+
+    def test_exposure_layer_descriptor_and_single_history_step(self):
+        r, calls = run_node(self.build({"Exposure2012": 0.3}))
+        self.assertTrue(r["ok"], r)
+        self.assertEqual(r["layers"], ["Flue Exposure"])
+        self.assertGreater(r["meanAfter"], r["meanBefore"])
+        self.assertEqual([c["label"] for c in calls if c["name"] == "suspendHistory"], ["Flue: adjustments"])
+        mk = self.mk_calls(calls)
+        self.assertEqual(len(mk), 1)
+        usng = next(i for i in mk[0]["items"] if i[1] == "c:Usng")
+        self.assertEqual(usng[2], "adjustmentLayer")
+        kind = next(i for i in usng[3] if i[1] == "c:Type")
+        self.assertEqual(kind[2], "exposure")
+        self.assertEqual(sorted(map(tuple, kind[3])), [("double", "c:Exps", 0.3), ("double", "c:Gmm ", 1), ("double", "c:Ofst", 0)])
+        ref = next(i for i in mk[0]["items"] if i[1] == "c:null")
+        self.assertEqual(ref[2], [["class", "adjustmentLayer"]])
+
+    def test_measures_a_merged_duplicate_and_closes_it(self):
+        _, calls = run_node(self.build({"Exposure2012": 0.3}))
+        dups = [c for c in calls if c["name"] == "duplicate"]
+        self.assertEqual(len(dups), 2)                   # before and after
+        self.assertTrue(all(c["merged"] for c in dups))
+        self.assertEqual(len([c for c in calls if c["name"] == "close" and c["isDup"]]), 2)
+
+    def test_curves_and_vibrance_descriptors(self):
+        r, calls = run_node(self.build({"Contrast2012": 20, "Shadows2012": 30, "Vibrance": 12, "Saturation": -5}))
+        self.assertEqual(r["layers"], ["Flue Tone", "Flue Color"])
+        tone, color = self.mk_calls(calls)
+        body = next(i for i in next(i for i in tone["items"] if i[1] == "c:Usng")[3] if i[1] == "c:Type")
+        self.assertEqual(body[2], "c:Crvs")
+        points = body[3][0][2][0][1][1][2]               # Adjs list -> channel -> Crv list
+        self.assertGreaterEqual(len(points), 4)
+        self.assertEqual(points[0][0], "c:Pnt ")
+        vib = next(i for i in next(i for i in color["items"] if i[1] == "c:Usng")[3] if i[1] == "c:Type")
+        self.assertEqual(vib[2], "vibrance")
+        self.assertEqual(sorted(map(tuple, vib[3])), [("int", "c:Strt", -5), ("int", "vibrance", 12)])
+
+    def test_replaces_earlier_flue_layers_unless_stacking(self):
+        r, calls = run_node(self.build({"Exposure2012": 0.3}), existingLayers=["Flue Exposure", "Holiday retouch", "Flue Tone"])
+        self.assertEqual(r["replaced"], 2)
+        self.assertEqual([c["layer"] for c in calls if c["name"] == "removeLayer"], ["Flue Tone", "Flue Exposure"])
+        r, calls = run_node(self.build({"Exposure2012": 0.3}, replace=False), existingLayers=["Flue Exposure"])
+        self.assertEqual(r["replaced"], 0)
+        self.assertFalse([c for c in calls if c["name"] == "removeLayer"])
+
+    def test_clear_removes_only_flue_layers(self):
+        r, calls = run_node(adj.build_clear(cr.JSX_PRELUDE, cr.jsx_literal), existingLayers=["Flue Color", "Keep me", "Flue Exposure"])
+        self.assertEqual((r["ok"], r["removed"]), (True, 2))
+        self.assertEqual(sorted(c["layer"] for c in calls if c["name"] == "removeLayer"), ["Flue Color", "Flue Exposure"])
+
+    def test_no_document(self):
+        r, _ = run_node(self.build({"Exposure2012": 0.3}), noDocument=True)
+        self.assertEqual((r["ok"], r["code"]), (False, "NO_DOCUMENT"))
 
 
 if __name__ == "__main__":

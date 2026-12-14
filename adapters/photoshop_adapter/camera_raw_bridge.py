@@ -4,8 +4,11 @@
     agent shell -> camera_raw_bridge.py -> photoshop_bridge.py -> ExtendScript -> Photoshop (Camera Raw filter)
 
 Builds ExtendScript for the common photo-editing jobs and sends it through the Photoshop bridge (same contract:
-JSON on stdout on success, JSON on stderr and a non-zero exit on failure). Commands: ctx, open, acr, shot, save-as,
-style (learn / show / apply / note) and eval (raw ExtendScript).
+JSON on stdout on success, JSON on stderr and a non-zero exit on failure). Commands: ctx, open, adjust, acr, shot,
+save-as, style (learn / show / apply / note) and eval (raw ExtendScript).
+
+`adjust` applies the same Camera Raw / Lightroom setting names as native Photoshop adjustment layers (Exposure, Curves,
+Vibrance). It works on every Photoshop version and is the default engine. `adjust --clear` removes those layers.
 
 `acr` applies Camera Raw develop settings (Exposure2012, Contrast2012, Highlights2012, ... the same names Lightroom
 uses) as a Camera Raw *smart filter* on the active layer, so the edit stays re-editable. `style` learns the user's
@@ -27,8 +30,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from shared import photo_style as ps  # noqa: E402
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import adjustments as adj  # noqa: E402
+
 HERE = Path(__file__).resolve().parent
-COMMANDS = ("ctx", "open", "acr", "shot", "save-as", "style", "eval")
+COMMANDS = ("ctx", "open", "adjust", "acr", "shot", "save-as", "style", "eval")
 RAW_EXTS = {".cr2", ".cr3", ".crw", ".nef", ".nrw", ".arw", ".srf", ".sr2", ".raf", ".orf", ".rw2", ".rwl", ".pef", ".srw", ".3fr", ".erf",
             ".kdc", ".mrw", ".x3f", ".iiq", ".dcr", ".mef", ".mos"}
 XMP_BEARING_EXTS = {".dng", ".jpg", ".jpeg", ".tif", ".tiff", ".psd", ".psb", ".png", ".webp", ".heic", ".jxl"}
@@ -267,7 +273,7 @@ def parse_settings(items):
             raise ValueError(f"{key}={raw} is outside {lo}..{hi}.")
         settings[key] = value
     if not settings:
-        raise ValueError("acr needs at least one Key=value, e.g. Exposure2012=0.3")
+        raise ValueError("Needs at least one Key=value, e.g. Exposure2012=0.3")
     return settings
 
 
@@ -278,6 +284,28 @@ def acr_warning(settings, res):
         return ("Camera Raw reported success but the image brightness did not change. Look at `shot`; if the edit is missing, "
                 "the filter may not have applied in this Photoshop version. Check with Filter > Camera Raw Filter.")
     return None
+
+
+def adjust_warning(settings, res):
+    before, after = res.get("meanBefore"), res.get("meanAfter")
+    moves_light = any(settings.get(k, 0) for k in ("Exposure2012", "Contrast2012", "Highlights2012", "Shadows2012", "Whites2012", "Blacks2012"))
+    if moves_light and res.get("layers") and before is not None and after is not None and abs(after - before) < 0.05:
+        return "The layers were added but the brightness did not change. Check the Layers panel and run `shot` to look at the result."
+    return None
+
+
+def run_adjust(settings, replace, timeout):
+    layer_plan = adj.plan(settings)
+    if not layer_plan["layers"]:
+        return {"ok": False, "code": "NOTHING_TO_APPLY", "unsupported": layer_plan["unsupported"],
+                "error": "None of these settings can be applied as adjustment layers. Supported: " + ", ".join(adj.SUPPORTED) + "."}
+    res = run_jsx(adj.build_adjust(layer_plan, replace, jsx_literal, JSX_PRELUDE), timeout)
+    if res.get("ok"):
+        res["unsupported"] = layer_plan["unsupported"]
+        warning = adjust_warning(settings, res)
+        if warning:
+            res["warning"] = warning
+    return res
 
 
 # --------------------------------------------------------------------------- style learning (XMP)
@@ -424,15 +452,27 @@ def cmd_style_apply(args):
     if not settings:
         return fail({"ok": False, "code": "EMPTY_STYLE", "error": "The profile has nothing to apply for these groups."})
     if args.dry_run:
-        return ok({"ok": True, "dryRun": True, "settings": settings, "notes": profile.get("notes", [])})
-    res = run_jsx(build_acr(settings, not args.no_smart), args.timeout)
-    if not res.get("ok"):
-        return fail(res)
+        out = {"ok": True, "dryRun": True, "engine": args.engine, "settings": settings, "notes": profile.get("notes", [])}
+        if args.engine == "adjust":
+            layer_plan = adj.plan(settings)
+            out["layers"] = [layer["name"] for layer in layer_plan["layers"]]
+            out["unsupported"] = layer_plan["unsupported"]
+        return ok(out)
+    if args.engine == "adjust":
+        res = run_adjust(settings, not args.stack, args.timeout)
+        if not res.get("ok"):
+            return fail(res)
+        res["settings"] = settings
+    else:
+        res = run_jsx(build_acr(settings, not args.no_smart), args.timeout)
+        if not res.get("ok"):
+            return fail(res)
+        warning = acr_warning(settings, res)
+        if warning:
+            res["warning"] = warning
     res["style"] = args.name
+    res["engine"] = args.engine
     res["notes"] = profile.get("notes", [])
-    warning = acr_warning(settings, res)
-    if warning:
-        res["warning"] = warning
     return ok(res)
 
 
@@ -457,7 +497,11 @@ def build_parser():
     p = sub.add_parser("open", parents=[c], help="Open a photo. Raw files open with Camera Raw defaults, without the dialog.")
     p.add_argument("file")
     p.add_argument("--keep-settings", action="store_true", help="For raw files: use the settings stored with the file instead of Camera Raw defaults.")
-    p = sub.add_parser("acr", parents=[c], help="acr Key=value ...  Apply Camera Raw settings to the active layer as a smart filter.")
+    p = sub.add_parser("adjust", parents=[c], help="adjust Key=value ...  Apply Camera Raw style settings as Photoshop adjustment layers (non-destructive; works on any version).")
+    p.add_argument("items", nargs="*", metavar="Key=value")
+    p.add_argument("--stack", action="store_true", help="Keep the Flue layers from an earlier call instead of replacing them.")
+    p.add_argument("--clear", action="store_true", help="Remove the Flue adjustment layers and do nothing else.")
+    p = sub.add_parser("acr", parents=[c], help="acr Key=value ...  Apply Camera Raw settings to the active layer as a smart filter. Experimental: Photoshop 28.0.1 ignores it.")
     p.add_argument("items", nargs="+", metavar="Key=value")
     p.add_argument("--no-smart", action="store_true", help="Do not convert the layer to a Smart Object first (the filter is then destructive).")
     p = sub.add_parser("shot", parents=[c], help="Write a JPEG preview of the active document (a duplicate is used; the document is untouched).")
@@ -476,7 +520,9 @@ def build_parser():
     q = ss.add_parser("show", help="Print the learned profile.")
     q.add_argument("--name", default="default")
     q.add_argument("--full", action="store_true")
-    q = ss.add_parser("apply", parents=[c], help="Apply the profile to the active layer as a Camera Raw smart filter.")
+    q = ss.add_parser("apply", parents=[c], help="Apply the profile to the open photo (default: as adjustment layers).")
+    q.add_argument("--engine", choices=("adjust", "acr"), default="adjust", help="adjust = adjustment layers (default, works everywhere); acr = Camera Raw smart filter (experimental).")
+    q.add_argument("--stack", action="store_true", help="With --engine adjust: keep earlier Flue layers instead of replacing them.")
     q.add_argument("--name", default="default")
     q.add_argument("--strength", type=float, default=1.0)
     q.add_argument("--with-exposure", action="store_true")
@@ -522,6 +568,11 @@ def main(argv=None):
             res = run_jsx(build_ctx(), args.timeout)
         elif args.cmd == "open":
             res = run_jsx(build_open(args.file, args.keep_settings), args.timeout)
+        elif args.cmd == "adjust":
+            if args.clear:
+                res = run_jsx(adj.build_clear(JSX_PRELUDE, jsx_literal), args.timeout)
+            else:
+                res = run_adjust(parse_settings(args.items), not args.stack, args.timeout)
         elif args.cmd == "acr":
             settings = parse_settings(args.items)
             res = run_jsx(build_acr(settings, not args.no_smart), args.timeout)

@@ -12,8 +12,8 @@ The human asks to edit, fix, grade, retouch, match or "make this look good" for 
 ## Workflow (Photoshop + Camera Raw)
 1. **Connect and look.** `CR ctx`; open the photo with `CR open FILE` if needed. `CR shot`, then Read the JPEG. Never edit blind.
 2. **Edit in the user's style.** If a style profile exists (`CR style show`), start from `CR style apply --strength 0.8`. If none exists, learn one (`CR style learn <folder of finished edits>`) or ask what look they want. See the `photo-style` skill.
-3. **Fix what this photo needs.** Exposure and white balance first (`CR acr Exposure2012=0.4 Temperature=5600`), then highlights/shadows, contrast and presence, then colour, then detail and effects. Each `acr` is one smart filter and one undo step: make a few deliberate calls. Re-`shot` after each meaningful move.
-4. **Check it applied.** A `warning` in the `acr` result means brightness did not move: look at `shot`, and tell the user if the edit is missing.
+3. **Fix what this photo needs.** Exposure and white balance first (`CR adjust Exposure2012=0.4`), then highlights/shadows and contrast (`CR adjust Highlights2012=-30 Shadows2012=20 Contrast2012=10`), then vibrance. Each `adjust` replaces the last one's layers and is one undo step. Re-`shot` after each meaningful move. White balance, clarity, HSL and detail are not available in this route: say so.
+4. **Check it applied.** A `warning` in the result means brightness did not move: look at `shot`, and tell the user if the edit is missing. `unsupported` lists settings that were skipped.
 5. **Make a shoot consistent.** Edit one hero frame, give the others the same settings (adjusting exposure per frame), spot-check three or four.
 6. **Pixel work last.** Retouching, removals and compositing with `photoshop_bridge.py` on layers, after the Camera Raw look is set.
 7. **Hand back.** `CR save-as NEW_FILE` (a copy; never overwrites). Report what changed in photographic terms and how to undo (Ctrl/Cmd+Z per command).
@@ -24,5 +24,5 @@ The human asks to edit, fix, grade, retouch, match or "make this look good" for 
 ## Rules
 - The human is the driver. No deleting, no overwriting originals, no saving or exporting unless asked.
 - Say the count and planned settings before touching more than ~20 photos.
-- Trust the live app over memory. The Camera Raw scripting keys were tested only against a simulated Photoshop: if a `warning` appears or the picture does not change, say so.
+- Trust the live app over memory. Do not use `acr` (the Camera Raw filter): Photoshop 28.0.1 ignores it. If a `warning` appears or the picture does not change, say so.
 - Delete scratch previews and exports you made when you are done, unless the user wants them.

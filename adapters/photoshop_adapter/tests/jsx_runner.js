@@ -13,9 +13,8 @@ const existing = new Set(scenario.existingFiles || []);
 
 function makeDoc(name, w, h) {
   const doc = {
-    name, mode: 'DocumentMode.RGB', bitsPerChannel: scenario.bits || 'BitsPerChannelType.EIGHT', layers: { length: 1 },
+    name, mode: 'DocumentMode.RGB', bitsPerChannel: scenario.bits || 'BitsPerChannelType.EIGHT', layers: [],
     width: { as: () => w }, height: { as: () => h }, _w: w, _h: h,
-    activeLayer: { name: 'Background', kind: scenario.layerKind || 'LayerKind.NORMAL' },
     colorProfileName: 'sRGB IEC61966-2.1',
     fullName: { fsName: '/photos/' + name },
     get histogram() { if (scenario.noHistogram) throw new Error('no histogram'); const a = new Array(256).fill(0); a[Math.round(level)] = 1000; return a; },
@@ -25,7 +24,15 @@ function makeDoc(name, w, h) {
     close(opt) { log('close', { save: String(opt), isDup: !!doc.isDup }); },
     suspendHistory(label, code) { log('suspendHistory', { label }); vm.runInContext(code, ctx); },
   };
+  const bg = makeLayer(doc, 'Background', scenario.layerKind || 'LayerKind.NORMAL');
+  doc.layers.push(bg);
+  doc.activeLayer = bg;
+  for (const n of (scenario.existingLayers || [])) doc.layers.push(makeLayer(doc, n, 'LayerKind.NORMAL'));
   return doc;
+}
+
+function makeLayer(doc, name, kind) {
+  return { name, kind, remove() { log('removeLayer', { layer: this.name }); doc.layers.splice(doc.layers.indexOf(this), 1); } };
 }
 
 const mainDoc = makeDoc('IMG_0001.tif', 6000, 4000);
@@ -44,14 +51,43 @@ class ActionDescriptor {
   putInteger(k, v) { this.items.push(['int', k, v]); }
   putDouble(k, v) { this.items.push(['double', k, v]); }
   putString(k, v) { this.items.push(['string', k, v]); }
+  putBoolean(k, v) { this.items.push(['bool', k, v]); }
+  putReference(k, v) { this.items.push(['ref', k, v.items]); }
+  putObject(k, t, v) { this.items.push(['object', k, t, v.items]); }
+  putList(k, v) { this.items.push(['list', k, v.items]); }
+}
+class ActionList {
+  constructor() { this.items = []; }
+  putObject(t, v) { this.items.push([t, v.items]); }
+}
+class ActionReference {
+  constructor() { this.items = []; }
+  putClass(c) { this.items.push(['class', c]); }
+  putEnumerated(a, b, c) { this.items.push(['enum', a, b, c]); }
 }
 const options = (kind, init) => function () { this.kind = kind; Object.assign(this, init || {}); };
 
 const sandbox = {
-  app, File, ActionDescriptor,
+  app, File, ActionDescriptor, ActionList, ActionReference,
   stringIDToTypeID: (s) => s,
+  charIDToTypeID: (s) => 'c:' + s,
   executeAction(id, desc) {
     log('executeAction', { id, items: desc ? desc.items : null });
+    if (id === 'c:Mk  ') {
+      const doc = app.activeDocument;
+      const layer = makeLayer(doc, 'Adjustment Layer', 'LayerKind.NORMAL');
+      doc.layers.unshift(layer);
+      doc.activeLayer = layer;
+      const typeObj = desc.items.find((i) => i[1] === 'c:Usng')[3].find((i) => i[1] === 'c:Type');
+      const body = typeObj[3];
+      const find = (k) => (body.find((i) => i[1] === k) || [])[2];
+      if (typeObj[2] === 'exposure') level += 30 * find('c:Exps');
+      if (typeObj[2] === 'c:Crvs') {
+        const pts = body.find((i) => i[1] === 'c:Adjs')[2][0][1].find((i) => i[1] === 'c:Crv ')[2];
+        const mid = pts.map((p) => ({ x: p[1].find((i) => i[1] === 'c:Hrzn')[2], y: p[1].find((i) => i[1] === 'c:Vrtc')[2] })).find((p) => p.x === 64);
+        if (mid) level += mid.y - 64;
+      }
+    }
     if (id === 'newPlacedLayer') app.activeDocument.activeLayer.kind = 'LayerKind.SMARTOBJECT';
     if (id === 'Adobe Camera Raw Filter' && !scenario.acrNoEffect) level += scenario.acrShift === undefined ? 12 : scenario.acrShift;
   },

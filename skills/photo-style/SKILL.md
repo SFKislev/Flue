@@ -32,7 +32,7 @@ Read the `summary` to the user in plain photographic terms (e.g. "you pull highl
 ## Apply
 ```bash
 CR style apply --dry-run                # show the settings; change nothing
-CR style apply --strength 0.8           # Camera Raw smart filter on the active layer
+CR style apply --strength 0.8           # adjustment layers on the open photo (Exposure / Curves / Vibrance); the rest is listed as unsupported
 CR style apply --only tone,presence     # only some groups
 LB style apply ID... --strength 0.8     # Lightroom Classic equivalent
 ```
