@@ -376,6 +376,17 @@ class ShellTest(unittest.TestCase):
             code, _, err = self.cli(*bad)
             self.assertEqual((code, err["code"]), (1, "BAD_INPUT"), bad)
 
+    def test_skin_validates_and_warns(self):
+        code, out, _ = self.cli("skin", "--saturation", "-8", "--region", "0.1,0.2,0.3,0.5", result={"ok": True, "masked": 1})
+        self.assertEqual(code, 0)
+        self.assertNotIn("warnings", out)
+        self.assertIn('"regions": [[0.1, 0.2, 0.3, 0.5]]', self.log.read_text())
+        _, out, _ = self.cli("skin", "--lightness", "4", result={"ok": True})
+        self.assertIn("No --region", out["warnings"][0])
+        for bad in (["skin"], ["skin", "--hue", "40"], ["skin", "--saturation", "-8", "--region", "0.5,0.5,0.2,0.9"]):
+            code, _, err = self.cli(*bad)
+            self.assertEqual((code, err["code"]), (1, "BAD_INPUT"), bad)
+
     def test_adjust_clear_removes_every_flue_layer(self):
         self.cli("adjust", "--clear", result={"ok": True, "removed": 0})
         script = self.log.read_text()
@@ -597,6 +608,62 @@ class FinishingTest(unittest.TestCase):
         self.assertEqual(lists["c:ShdL"], [0, 0, 0])
         self.assertIn(["bool", "c:PrsL", True], kind[3])
         self.assertEqual([c["label"] for c in calls if c["name"] == "suspendHistory"], ["Flue: colour grade"])
+
+    def skin(self, regions=None, replace=True, **kw):
+        args = dict(hue=0, saturation=-8, lightness=3)
+        args.update(kw)
+        return fin.build_skin(fin.skin_plan(args["hue"], args["saturation"], args["lightness"], regions), replace, cr.JSX_PRELUDE, cr.jsx_literal)
+
+    def test_skin_script_parses_and_masks_each_region(self):
+        r, calls = run_node(self.skin(regions=[[0.1, 0.2, 0.3, 0.5], [0.6, 0.25, 0.8, 0.55]]), existingLayers=["Flue Skin", "Flue Sharpen", "Flue Grade"])
+        self.assertEqual((r["ok"], r["layer"], r["masked"], r["replaced"]), (True, "Flue Skin", 2, 2))
+        self.assertEqual(sorted(c["layer"] for c in calls if c["name"] == "removeLayer"), ["Flue Sharpen", "Flue Skin"])   # grade is untouched
+        sel = [c for c in calls if c["name"] == "select"]
+        self.assertEqual([c["type"] for c in sel], ["REPLACE", "EXTEND"])
+        self.assertEqual(sel[0]["points"], 24)
+        self.assertEqual([round(v) for v in sel[0]["box"]], [600, 800, 1800, 2000])      # 6000x4000 picture
+        self.assertGreater(sel[0]["feather"], 1)
+        names = [c["name"] for c in calls]
+        self.assertEqual(names.count("addMask"), 1)
+        self.assertEqual(names.count("deselect"), 2)                                     # before the layer, and after the mask
+        self.assertEqual([c["label"] for c in calls if c["name"] == "suspendHistory"], ["Flue: skin"])
+
+    def test_skin_descriptor_limits_to_red_and_yellow_ranges(self):
+        _, calls = run_node(self.skin(regions=[[0.1, 0.2, 0.3, 0.5]], hue=5, saturation=-8, lightness=3))
+        mk = next(c for c in calls if c["name"] == "executeAction" and c["id"] == "c:Mk  " and any(i[1] == "c:Usng" for i in c["items"]))
+        kind = next(i for i in next(i for i in mk["items"] if i[1] == "c:Usng")[3] if i[1] == "c:Type")
+        self.assertEqual(kind[2], "c:HStr")
+        entries = next(i for i in kind[3] if i[1] == "c:Adjs")[2]
+        self.assertEqual(len(entries), 3)                                                  # master (zeros) + reds + yellows
+        master, reds, yellows = (dict((i[1], i[2:]) for i in e[1]) for e in entries)
+        self.assertEqual((master["c:H   "], master["c:Strt"], master["c:Lght"]), ([0], [0], [0]))
+        self.assertEqual(reds["c:Clrs"], ["c:Clrs", "c:Rds "])
+        self.assertEqual(yellows["c:Clrs"], ["c:Clrs", "c:Ylws"])
+        for rng in (reds, yellows):
+            self.assertEqual((rng["c:H   "], rng["c:Strt"], rng["c:Lght"]), ([5], [-8], [3]))
+
+    def test_skin_without_regions_makes_no_mask(self):
+        _, calls = run_node(self.skin())
+        self.assertFalse([c for c in calls if c["name"] in ("select", "addMask")])
+
+    def test_skin_stack_keeps_the_earlier_layer(self):
+        r, calls = run_node(self.skin(replace=False), existingLayers=["Flue Skin"])
+        self.assertEqual(r["replaced"], 0)
+        self.assertFalse([c for c in calls if c["name"] == "removeLayer"])
+
+    def test_skin_plan_limits_and_warning(self):
+        p = fin.skin_plan(0, -8, 3, [])
+        self.assertIn("No --region", p["warnings"][0])
+        self.assertEqual(fin.skin_plan(0, -8, 3, [[0, 0, 0.5, 0.5]])["warnings"], [])
+        for bad in ((20, 0, 0), (0, -40, 0), (0, 0, 30), (0, 0, 0)):
+            with self.assertRaises(ValueError):
+                fin.skin_plan(*bad, [])
+
+    def test_adjust_and_grade_leave_skin_alone_but_clear_removes_it(self):
+        _, calls = run_node(adj.build_adjust(adj.plan({"Exposure2012": 0.3}), True, cr.jsx_literal, cr.JSX_PRELUDE), existingLayers=["Flue Skin"])
+        self.assertFalse([c for c in calls if c["name"] == "removeLayer"])
+        r, calls = run_node(adj.build_clear(cr.JSX_PRELUDE, cr.jsx_literal), existingLayers=["Flue Skin", "Keep me"])
+        self.assertEqual(r["removed"], 1)
 
     def test_sharpen_stamps_visible_and_scales_radius(self):
         plan = fin.sharpen_plan("medium", None, None, None)

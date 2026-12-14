@@ -29,6 +29,10 @@ function makeDoc(name, w, h) {
     crop(b) { log('crop', { bounds: b, units: app.preferences.rulerUnits }); doc._w = b[2] - b[0]; doc._h = b[3] - b[1]; },
     saveAs(f, o, asCopy, ext) { log('saveAs', { path: f.fsName, options: o.kind, asCopy, quality: o.quality, layers: o.layers }); },
     close(opt) { log('close', { save: String(opt), isDup: !!doc.isDup }); },
+    selection: {
+      select(pts, type, feather, aa) { log('select', { points: pts.length, type, feather, aa, box: [Math.min(...pts.map((p) => p[0])), Math.min(...pts.map((p) => p[1])), Math.max(...pts.map((p) => p[0])), Math.max(...pts.map((p) => p[1]))] }); },
+      deselect() { log('deselect'); },
+    },
     suspendHistory(label, code) { log('suspendHistory', { label }); vm.runInContext(code, ctx); },
   };
   const bg = makeLayer(doc, 'Background', scenario.layerKind || 'LayerKind.NORMAL');
@@ -63,6 +67,8 @@ class ActionDescriptor {
   putReference(k, v) { this.items.push(['ref', k, v.items]); }
   putObject(k, t, v) { this.items.push(['object', k, t, v.items]); }
   putList(k, v) { this.items.push(['list', k, v.items]); }
+  putEnumerated(k, t, v) { this.items.push(['enum', k, t, v]); }
+  putClass(k, v) { this.items.push(['class', k, v]); }
 }
 class ActionList {
   constructor() { this.items = []; }
@@ -82,6 +88,7 @@ const sandbox = {
   charIDToTypeID: (s) => 'c:' + s,
   executeAction(id, desc) {
     log('executeAction', { id, items: desc ? desc.items : null });
+    if (id === 'c:Mk  ' && desc.items.some((i) => i[1] === 'c:Nw  ')) { log('addMask'); return; }
     if (id === 'c:Mk  ') {
       const doc = app.activeDocument;
       const layer = makeLayer(doc, 'Adjustment Layer', 'LayerKind.NORMAL');
@@ -107,6 +114,7 @@ const sandbox = {
     if (id === 'Adobe Camera Raw Filter' && !scenario.acrNoEffect) level += scenario.acrShift === undefined ? 12 : scenario.acrShift;
   },
   DialogModes: { NO: 'NO' },
+  SelectionType: { REPLACE: 'REPLACE', EXTEND: 'EXTEND' },
   Units: { PIXELS: 'Units.PIXELS' },
   LayerKind: { SMARTOBJECT: 'LayerKind.SMARTOBJECT', NORMAL: 'LayerKind.NORMAL' },
   BitsPerChannelType: { EIGHT: 'BitsPerChannelType.EIGHT', SIXTEEN: 'BitsPerChannelType.SIXTEEN' },

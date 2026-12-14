@@ -17,12 +17,14 @@ LAYER_EXPOSURE = "Flue Exposure"
 LAYER_TONE = "Flue Tone"
 LAYER_COLOR = "Flue Color"
 LAYER_GRADE = "Flue Grade"
+LAYER_SKIN = "Flue Skin"
 LAYER_SHARPEN = "Flue Sharpen"
 # `adjust` replaces its own layers and the sharpening layer (a stamp of everything below it, stale once those change).
 # `grade` replaces only its own layer and the sharpening layer. `adjust --clear` removes every Flue layer.
 ADJUST_NAMES = (LAYER_EXPOSURE, LAYER_TONE, LAYER_COLOR, LAYER_SHARPEN)
 GRADE_NAMES = (LAYER_GRADE, LAYER_SHARPEN)
-LAYER_NAMES = (LAYER_EXPOSURE, LAYER_TONE, LAYER_COLOR, LAYER_GRADE, LAYER_SHARPEN)
+SKIN_NAMES = (LAYER_SKIN, LAYER_SHARPEN)
+LAYER_NAMES = (LAYER_EXPOSURE, LAYER_TONE, LAYER_COLOR, LAYER_GRADE, LAYER_SKIN, LAYER_SHARPEN)
 
 TONE_KEYS = ("Contrast2012", "Highlights2012", "Shadows2012", "Whites2012", "Blacks2012")
 COLOR_KEYS = ("Vibrance", "Saturation")
@@ -146,6 +148,42 @@ function ADJ_COLORBALANCE(shadows, mids, highs, label) {
   }
   b.putBoolean(charIDToTypeID("PrsL"), true);
   MKADJ(charIDToTypeID("ClrB"), b, label);
+}
+function ADJ_HUESAT_SKIN(hue, sat, light, label) {
+  /* Hue/Saturation limited to the red and yellow ranges, where skin lives. A master entry with zeros comes first. */
+  var b = new ActionDescriptor();
+  b.putBoolean(charIDToTypeID("Clrz"), false);
+  var list = new ActionList();
+  var m = new ActionDescriptor();
+  m.putEnumerated(charIDToTypeID("Chnl"), charIDToTypeID("Chnl"), charIDToTypeID("Cmps"));
+  m.putInteger(charIDToTypeID("H   "), 0);
+  m.putInteger(charIDToTypeID("Strt"), 0);
+  m.putInteger(charIDToTypeID("Lght"), 0);
+  list.putObject(charIDToTypeID("Hst2"), m);
+  var ranges = [["Rds ", 315, 345, 15, 45], ["Ylws", 15, 45, 75, 105]];
+  for (var i = 0; i < ranges.length; i++) {
+    var d = new ActionDescriptor();
+    d.putEnumerated(charIDToTypeID("Clrs"), charIDToTypeID("Clrs"), charIDToTypeID(ranges[i][0]));
+    d.putInteger(charIDToTypeID("BgnR"), ranges[i][1]);
+    d.putInteger(charIDToTypeID("BgnS"), ranges[i][2]);
+    d.putInteger(charIDToTypeID("EndS"), ranges[i][3]);
+    d.putInteger(charIDToTypeID("EndR"), ranges[i][4]);
+    d.putInteger(charIDToTypeID("H   "), hue);
+    d.putInteger(charIDToTypeID("Strt"), sat);
+    d.putInteger(charIDToTypeID("Lght"), light);
+    list.putObject(charIDToTypeID("Hst2"), d);
+  }
+  b.putList(charIDToTypeID("Adjs"), list);
+  MKADJ(charIDToTypeID("HStr"), b, label);
+}
+function MASK_FROM_SELECTION() {
+  var d = new ActionDescriptor();
+  d.putClass(charIDToTypeID("Nw  "), charIDToTypeID("Chnl"));
+  var r = new ActionReference();
+  r.putEnumerated(charIDToTypeID("Chnl"), charIDToTypeID("Chnl"), charIDToTypeID("Msk "));
+  d.putReference(charIDToTypeID("At  "), r);
+  d.putEnumerated(charIDToTypeID("Usng"), charIDToTypeID("UsrM"), charIDToTypeID("RvlS"));
+  executeAction(charIDToTypeID("Mk  "), d, DialogModes.NO);
 }
 function MEANFLAT(doc) {
   /* The histogram can't be read while an adjustment layer is active, so measure a merged duplicate. */
