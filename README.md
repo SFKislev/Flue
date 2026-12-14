@@ -53,7 +53,6 @@ A single Flue installation supports, out of the box, many applications. Agents, 
 
 - [Adobe Photoshop](adapters/photoshop_adapter/APP.md)
 - [Adobe Illustrator](adapters/illustrator_adapter/APP.md)
-- [Adobe Lightroom Classic](adapters/lightroom_adapter/APP.md) (desktop app + one-time plugin add)
 - [Adobe InDesign](adapters/indesign_adapter/APP.md)
 - [Adobe Premiere Pro](adapters/premiere_adapter/APP.md)
 - [Adobe After Effects](adapters/after_effects_adapter/APP.md)
@@ -66,14 +65,6 @@ A single Flue installation supports, out of the box, many applications. Agents, 
 - [Microsoft Excel](adapters/excel_adapter/APP.md)
 - [Microsoft PowerPoint](adapters/powerpoint_adapter/APP.md)
 - [Figma](adapters/figma_adapter/APP.md) (desktop app + one-time plugin import)
-
-## Photo editing agent
-
-`flue setup` also installs a **photo-editor** subagent for Claude Code (`~/.claude/agents/flue-photo-editor.md`). It edits photos in
-[Lightroom Classic](adapters/lightroom_adapter/APP.md) and [Photoshop](adapters/photoshop_adapter/APP.md): cull, develop, keep a
-shoot consistent, and round-trip a photo through Photoshop for pixel work. It first learns **your style** from photos you already
-edited and rated (`lightroom_bridge.py style learn`) and starts every edit from it. Other harnesses can use the matching skills in
-`skills/`: `lightroom`, `photo-editing`, `photo-style`.
 
 ## Agentic Systems
 
