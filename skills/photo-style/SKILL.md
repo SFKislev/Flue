@@ -1,38 +1,40 @@
 ---
 name: Photo Style
-description: Learn, show, refine and apply the user's own photo-editing style from the photos they already edited in Lightroom Classic, so every edit an agent makes looks like theirs. Use when asked to find out my style, edit like me, or match my look.
+description: Learn, show, refine and apply the user's own photo-editing style from photos they already edited (Camera Raw XMP sidecars, or a Lightroom Classic catalog), so every edit an agent makes looks like theirs. Use when asked to find out my style, edit like me, or match my look.
 ---
-A workflow for finding out **how this user edits** and reusing it. It uses `lightroom_bridge.py style ...` (see `adapters/lightroom_adapter/APP.md`). Read the `Lightroom` skill (`../lightroom/SKILL.md`) for setup.
+A workflow for finding out **how this user edits** and reusing it. `CR` is `camera_raw_bridge.py` (Photoshop; see `../camera-raw/SKILL.md`), `LB` is `lightroom_bridge.py` (Lightroom Classic; see `../lightroom/SKILL.md`). Both write and read the same profile file (`photo-style-<name>.json`), so a style learned by one can be applied by the other.
 
 ## When to use
 - "Find out my style", "edit like me", "match my look", "learn from my edits".
-- Before any stylistic edit when no profile exists yet (`LB style show` fails with "No style profile").
+- Before any stylistic edit when no profile exists yet (`style show` fails with "No style profile").
 - When the user says the results do not look like them: refine the profile instead of guessing.
 
 ## Learn
-Best source: photos the user *chose to finish and rated highly*. The default is every **edited** photo in the catalog rated 4+ stars.
+Best source: photos the user *chose to finish* (and rated highly).
 
 ```bash
-LB style learn                                    # edited, rated >= 4, whole catalog
-LB style learn --min-rating 0 --scope selected    # exactly the photos they selected
-LB style learn --scope collection:"Portfolio" --name portfolio
-LB style learn --pick pick --name picks
+CR style learn "/path/to/finished/shoot"                 # .xmp sidecars + DNG/JPEG/TIFF that carry develop settings
+CR style learn "/path/to/folder" --min-rating 4 --name portfolio
+LB style learn --min-rating 4                            # Lightroom Classic: edited photos rated >= 4 in the catalog
 ```
 
-Ask which source they trust if it is unclear. Several named profiles are allowed (wedding vs. street vs. black-and-white). Needs roughly 20+ edited photos to be representative; with fewer, say so and call the result tentative. If nothing matches, ask for a collection of their best edits. Never invent a style.
+- `CR style learn` reads Camera Raw settings from XMP: `.xmp` sidecars next to raw files (Lightroom, Bridge, Camera Raw) and DNG / JPEG / TIFF files that still carry them. It reports what it skipped (unedited, low rated, no settings).
+- Edits made only with Photoshop layers, or the Camera Raw filter on a flattened file, are **not** readable. If nothing is found, ask the user for a folder of finished raw edits with sidecars, or a Lightroom export folder. Never invent a style.
+- Ask which source they trust if unclear. Several named profiles are allowed (wedding vs. street vs. black-and-white). Roughly 20+ edited photos make a representative profile; with fewer, call the result tentative.
 
 ## Show it back and check it
 ```bash
-LB style show            # summary, sample size, notes
-LB style show --full     # median / quartiles / how often each setting is used
+CR style show            # summary, sample size, notes
+CR style show --full     # median / quartiles / how often each setting is used
 ```
-Read the `summary` to the user in plain photographic terms (e.g. "you pull highlights down about 40, lift shadows 30, add a little vibrance, and rarely use clarity") and ask whether it sounds like them. Add corrections with `LB style note "text"` (e.g. "never crush blacks", "skin stays warm"); notes are kept with the profile and must be honoured when editing.
+Read the `summary` to the user in plain photographic terms (e.g. "you pull highlights down about 40, lift shadows 30, add a little vibrance, and rarely use clarity") and ask whether it sounds like them. Add corrections with `CR style note "text"` (e.g. "never crush blacks", "skin stays warm"); notes are kept with the profile and must be honoured when editing.
 
 ## Apply
 ```bash
-LB style apply --dry-run                # show the settings; change nothing
-LB style apply ID... --strength 0.8     # set the user's typical values, scaled
-LB style apply --only tone,presence     # only some groups
+CR style apply --dry-run                # show the settings; change nothing
+CR style apply --strength 0.8           # Camera Raw smart filter on the active layer
+CR style apply --only tone,presence     # only some groups
+LB style apply ID... --strength 0.8     # Lightroom Classic equivalent
 ```
 - It sets tone (contrast, highlights, shadows, whites, blacks), presence, HSL, grading, detail and effects.
 - It never sets white balance, and not exposure unless `--with-exposure`: both depend on the scene. Set them for each photo yourself.

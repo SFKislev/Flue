@@ -1,0 +1,79 @@
+// Runs generated ExtendScript (ES3) against a tiny fake Photoshop DOM and prints {result, calls}.
+// usage: node jsx_runner.js <scenario.json>   (script on stdin)
+const vm = require('vm');
+const fs = require('fs');
+
+const scenario = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
+const script = fs.readFileSync(0, 'utf8');
+const calls = [];
+const log = (name, detail) => calls.push(detail === undefined ? { name } : { name, ...detail });
+
+let level = scenario.meanLevel === undefined ? 100 : scenario.meanLevel;
+const existing = new Set(scenario.existingFiles || []);
+
+function makeDoc(name, w, h) {
+  const doc = {
+    name, mode: 'DocumentMode.RGB', bitsPerChannel: scenario.bits || 'BitsPerChannelType.EIGHT', layers: { length: 1 },
+    width: { as: () => w }, height: { as: () => h }, _w: w, _h: h,
+    activeLayer: { name: 'Background', kind: scenario.layerKind || 'LayerKind.NORMAL' },
+    colorProfileName: 'sRGB IEC61966-2.1',
+    fullName: { fsName: '/photos/' + name },
+    get histogram() { if (scenario.noHistogram) throw new Error('no histogram'); const a = new Array(256).fill(0); a[Math.round(level)] = 1000; return a; },
+    duplicate(n, merged) { log('duplicate', { docName: n, merged }); const d = makeDoc(n, doc._w, doc._h); d.isDup = true; app.activeDocument = d; return d; },
+    resizeImage(w2, h2) { log('resizeImage', { w: w2.as(), h: h2.as() }); doc.width = { as: () => w2.as() }; doc.height = { as: () => h2.as() }; },
+    saveAs(f, o, asCopy, ext) { log('saveAs', { path: f.fsName, options: o.kind, asCopy, quality: o.quality, layers: o.layers }); },
+    close(opt) { log('close', { save: String(opt), isDup: !!doc.isDup }); },
+    suspendHistory(label, code) { log('suspendHistory', { label }); vm.runInContext(code, ctx); },
+  };
+  return doc;
+}
+
+const mainDoc = makeDoc('IMG_0001.tif', 6000, 4000);
+const app = {
+  name: 'Adobe Photoshop', version: '28.0.1',
+  documents: { length: scenario.noDocument ? 0 : 1 },
+  activeDocument: mainDoc,
+  open(f, o) { log('open', { path: f.fsName, rawOptions: o ? o.settings : null }); },
+};
+
+class File {
+  constructor(p) { this.fsName = p; this.exists = existing.has(p); this.parent = { create() { log('mkdir', { path: p }); } }; }
+}
+class ActionDescriptor {
+  constructor() { this.items = []; }
+  putInteger(k, v) { this.items.push(['int', k, v]); }
+  putDouble(k, v) { this.items.push(['double', k, v]); }
+  putString(k, v) { this.items.push(['string', k, v]); }
+}
+const options = (kind, init) => function () { this.kind = kind; Object.assign(this, init || {}); };
+
+const sandbox = {
+  app, File, ActionDescriptor,
+  stringIDToTypeID: (s) => s,
+  executeAction(id, desc) {
+    log('executeAction', { id, items: desc ? desc.items : null });
+    if (id === 'newPlacedLayer') app.activeDocument.activeLayer.kind = 'LayerKind.SMARTOBJECT';
+    if (id === 'Adobe Camera Raw Filter' && !scenario.acrNoEffect) level += scenario.acrShift === undefined ? 12 : scenario.acrShift;
+  },
+  DialogModes: { NO: 'NO' },
+  LayerKind: { SMARTOBJECT: 'LayerKind.SMARTOBJECT', NORMAL: 'LayerKind.NORMAL' },
+  BitsPerChannelType: { EIGHT: 'BitsPerChannelType.EIGHT', SIXTEEN: 'BitsPerChannelType.SIXTEEN' },
+  SaveOptions: { DONOTSAVECHANGES: 'DONOTSAVECHANGES' },
+  Extension: { LOWERCASE: 'LOWERCASE' },
+  ResampleMethod: { BICUBIC: 'BICUBIC' },
+  UnitValue: (n, u) => ({ as: () => n, unit: u }),
+  JPEGSaveOptions: options('jpeg'),
+  PhotoshopSaveOptions: options('psd'),
+  TiffSaveOptions: options('tiff'),
+  TIFFEncoding: { NONE: 'NONE' },
+  CameraRAWOpenOptions: options('raw'),
+  CameraRAWSettingsType: { CAMERA: 'CAMERA', CUSTOM: 'CUSTOM' },
+};
+const ctx = vm.createContext(sandbox);
+let result;
+try {
+  result = vm.runInContext(script, ctx);
+} catch (e) {
+  result = 'THROWN: ' + e.message;
+}
+process.stdout.write(JSON.stringify({ result, calls }));

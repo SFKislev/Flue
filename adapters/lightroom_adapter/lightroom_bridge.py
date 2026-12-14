@@ -22,7 +22,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from bridges import polling_bridge as pb  # noqa: E402
-from bridges.local_http_bridge import default_session_file  # noqa: E402
+from shared.photo_style import (  # noqa: E402
+    aggregate, describe, load_style, save_style, style_path, style_settings, PICK_ALIASES as PICKS,
+)
 
 APP = "Lightroom"
 SESSION = "lightroom"
@@ -31,12 +33,7 @@ PLUGIN_DIR = Path(__file__).resolve().parent / "plugin" / "FlueBridge.lrdevplugi
 COMMANDS = ("ctx", "find", "get", "dev", "meta", "presets", "preset", "shot", "export", "import", "style",
             "eval", "pair", "status", "stop", "plugin", "setport")
 GROUP_NAMES = "basic|tone|presence|wb|hsl|grading|detail|effects|crop|color|all"
-PICKS = {"pick": 1, "p": 1, "none": 0, "unflagged": 0, "u": 0, "reject": -1, "r": -1, "x": -1}
 
-# Style learning / applying. Keys mirror the plugin's STYLE_KEYS (the plugin sends the list with the data).
-NEVER_APPLY = {"Temperature", "Tint"}        # absolute, camera- and scene-specific
-EXPOSURE_KEYS = {"Exposure2012"}              # scene-specific; only with --with-exposure
-MIN_USED = 0.25                               # apply a key only if >=25% of the learned photos moved it off zero
 
 
 # --------------------------------------------------------------------------- output
@@ -363,104 +360,16 @@ def run_jobs(jobs, args, extra):
 # --------------------------------------------------------------------------- style
 
 
-def style_path(name):
-    if not re.fullmatch(r"[A-Za-z0-9_-]{1,40}", name):
-        raise ValueError("Profile names may only contain letters, digits, - and _.")
-    return Path(default_session_file(SESSION)).parent / f"lightroom-style-{name}.json"
 
 
-def load_style(name):
-    path = style_path(name)
-    try:
-        return json.loads(path.read_text(encoding="utf-8")), path
-    except FileNotFoundError:
-        raise ValueError(f'No style profile "{name}". Learn one first: lightroom_bridge.py style learn --min-rating 4')
 
 
-def save_style(profile, path):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(json.dumps(profile, indent=2, ensure_ascii=False), encoding="utf-8")
-    os.replace(tmp, path)
 
 
-def percentile(sorted_vals, q):
-    if not sorted_vals:
-        return None
-    pos = (len(sorted_vals) - 1) * q
-    lo, hi = int(pos), min(int(pos) + 1, len(sorted_vals) - 1)
-    return sorted_vals[lo] + (sorted_vals[hi] - sorted_vals[lo]) * (pos - lo)
 
 
-def aggregate(keys, string_keys, rows):
-    """rows: [[values], [strings]] -> per-key stats and string histograms."""
-    stats = {}
-    for i, key in enumerate(keys):
-        vals = sorted(r[0][i] for r in rows if i < len(r[0]) and isinstance(r[0][i], (int, float)))
-        if not vals:
-            continue
-        stats[key] = {
-            "median": round(statistics.median(vals), 2),
-            "p25": round(percentile(vals, 0.25), 2),
-            "p75": round(percentile(vals, 0.75), 2),
-            "mean": round(statistics.fmean(vals), 2),
-            "used": round(sum(1 for v in vals if v != 0) / len(vals), 2),
-            "n": len(vals),
-        }
-    strings = {}
-    for i, key in enumerate(string_keys):
-        hist = {}
-        for r in rows:
-            v = r[1][i] if i < len(r[1]) else None
-            if v is not None:
-                hist[str(v)] = hist.get(str(v), 0) + 1
-        if hist:
-            strings[key] = dict(sorted(hist.items(), key=lambda kv: -kv[1])[:5])
-    return stats, strings
 
 
-def describe(stats, strings, n):
-    """A few plain sentences an agent can reason with."""
-    out = []
-
-    def sig(key, lo):
-        s = stats.get(key)
-        return s if s and s["used"] >= MIN_USED and abs(s["median"]) >= lo else None
-
-    def fmt(key, label, lo=5):
-        s = sig(key, lo)
-        if s:
-            out.append(f"{label} {s['median']:+g} (usually {s['p25']:+g} to {s['p75']:+g})")
-
-    fmt("Contrast2012", "Contrast")
-    fmt("Highlights2012", "Highlights")
-    fmt("Shadows2012", "Shadows")
-    fmt("Whites2012", "Whites")
-    fmt("Blacks2012", "Blacks")
-    fmt("Texture", "Texture")
-    fmt("Clarity2012", "Clarity")
-    fmt("Dehaze", "Dehaze")
-    fmt("Vibrance", "Vibrance")
-    fmt("Saturation", "Saturation")
-    fmt("PostCropVignetteAmount", "Vignette")
-    fmt("GrainAmount", "Grain", 1)
-    for color_key in [k for k in stats if k.startswith(("HueAdjustment", "SaturationAdjustment", "LuminanceAdjustment"))]:
-        s = sig(color_key, 8)
-        if s:
-            kind = re.match(r"[A-Z][a-z]+", color_key).group(0)
-            out.append(f"{kind} {color_key[len(kind) + len('Adjustment'):]} {s['median']:+g}")
-    gray = strings.get("ConvertToGrayscale")
-    if gray:
-        total = sum(gray.values())
-        if gray.get("true", 0) / total >= 0.5:
-            out.append("mostly black and white")
-    prof = strings.get("CameraProfile")
-    if prof:
-        top = next(iter(prof))
-        out.append(f"camera profile mostly {top}")
-    if not out:
-        out.append("light-handed: no global setting moves far from zero")
-    return out
 
 
 def cmd_style_learn(args):
@@ -514,36 +423,8 @@ def cmd_style_note(args):
     return ok({"ok": True, "notes": profile["notes"]})
 
 
-STYLE_GROUPS = {
-    "tone": ("Contrast2012", "Highlights2012", "Shadows2012", "Whites2012", "Blacks2012"),
-    "presence": ("Texture", "Clarity2012", "Dehaze", "Vibrance", "Saturation"),
-    "hsl": tuple(f"{kind}Adjustment{c}" for kind in ("Hue", "Saturation", "Luminance")
-                 for c in ("Red", "Orange", "Yellow", "Green", "Aqua", "Blue", "Purple", "Magenta")),
-    "grading": ("SplitToningShadowHue", "SplitToningShadowSaturation", "SplitToningHighlightHue", "SplitToningHighlightSaturation",
-                "SplitToningBalance", "ColorGradeMidtoneHue", "ColorGradeMidtoneSat", "ColorGradeShadowLum", "ColorGradeMidtoneLum",
-                "ColorGradeHighlightLum", "ColorGradeBlending", "ColorGradeGlobalHue", "ColorGradeGlobalSat", "ColorGradeGlobalLum"),
-    "detail": ("Sharpness", "SharpenRadius", "SharpenDetail", "SharpenEdgeMasking", "LuminanceSmoothing",
-               "ColorNoiseReduction"),
-    "effects": ("PostCropVignetteAmount", "PostCropVignetteMidpoint", "PostCropVignetteFeather", "PostCropVignetteRoundness",
-                "GrainAmount", "GrainSize", "GrainFrequency"),
-}
 
 
-def style_settings(profile, strength, with_exposure, only):
-    groups = set(only) if only else set(STYLE_GROUPS)
-    unknown = groups - set(STYLE_GROUPS)
-    if unknown:
-        raise ValueError(f"Unknown group(s): {', '.join(sorted(unknown))}. Choose from {', '.join(STYLE_GROUPS)}.")
-    wanted = [k for g in STYLE_GROUPS if g in groups for k in STYLE_GROUPS[g]]
-    if with_exposure:
-        wanted.append("Exposure2012")
-    settings = {}
-    for key in wanted:
-        s = profile["keys"].get(key)
-        if not s or key in NEVER_APPLY or s["used"] < MIN_USED or s["median"] == 0:
-            continue  # a median of 0 would only reset the photo's own value
-        settings[key] = round(s["median"] * strength, 2)
-    return settings
 
 
 def cmd_style_apply(args):
