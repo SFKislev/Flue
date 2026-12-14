@@ -512,6 +512,7 @@ def build_parser():
     p.add_argument("--focus", help="X,Y fractions of the image where the frame is centred (default 0.5,0.5). The frame is kept inside the picture.")
     p.add_argument("--zoom", type=float, default=1.0, help="Tighten the frame by this factor, 1 to 4 (default 1).")
     p.add_argument("--box", help="L,T,R,B as fractions of the picture, instead of --ratio/--focus/--zoom.")
+    p.add_argument("--keep", action="append", metavar="L,T,R,B", help="Repeatable. An area (fractions of the ORIGINAL picture) the crop must keep whole, e.g. around each person. If the crop would cut into it, nothing is changed and the command fails with CROP_CUTS_SUBJECT.")
     p.add_argument("--straighten", type=float, default=0.0, help="Rotate clockwise by this many degrees (negative = anticlockwise) and trim the empty corners.")
     p = sub.add_parser("grade", parents=[c], help="Colour grade with a Color Balance adjustment layer (non-destructive).")
     p.add_argument("--warmth", type=float, default=0.0, help="-100 (cooler) to 100 (warmer).")
@@ -599,7 +600,7 @@ def main(argv=None):
                 res = run_adjust(parse_settings(args.items), not args.stack, args.timeout)
         elif args.cmd == "crop":
             plan = fin.crop_plan(fin.parse_ratio(args.ratio), fin.parse_pair(args.focus, "focus") if args.focus else None, args.zoom,
-                                 fin.parse_box(args.box) if args.box else None, args.straighten)
+                                 fin.parse_box(args.box) if args.box else None, args.straighten, fin.parse_keep(args.keep))
             res = run_jsx(fin.build_crop(plan, JSX_PRELUDE, jsx_literal), args.timeout)
             if res.get("ok") and plan["warnings"]:
                 res["warnings"] = plan["warnings"]

@@ -58,7 +58,15 @@ def parse_box(text):
     return (l, t, r, b)
 
 
-def crop_plan(ratio, focus, zoom, box, straighten):
+def parse_keep(texts):
+    """--keep L,T,R,B (repeatable): areas, as fractions of the original picture, that the crop must keep whole (people)."""
+    out = []
+    for text in texts or []:
+        out.append(list(parse_box(text)))
+    return out
+
+
+def crop_plan(ratio, focus, zoom, box, straighten, keep=None):
     if box is not None and (ratio is not None or focus is not None or zoom != 1):
         raise ValueError("--box cannot be combined with --ratio, --focus or --zoom.")
     if not MIN_ZOOM <= zoom <= MAX_ZOOM:
@@ -68,7 +76,7 @@ def crop_plan(ratio, focus, zoom, box, straighten):
     if box is None and ratio is None and zoom == 1 and straighten == 0:
         raise ValueError("Nothing to do: give --ratio, --zoom, --box or --straighten.")
     plan = {"ratio": list(ratio) if ratio else None, "focus": list(focus or (0.5, 0.5)), "zoom": zoom,
-            "box": list(box) if box else None, "straighten": straighten}
+            "box": list(box) if box else None, "straighten": straighten, "keep": [list(k) for k in (keep or [])]}
     plan["warnings"] = []
     if abs(straighten) > WARN_STRAIGHTEN:
         plan["warnings"].append(f"A {straighten:g} degree straighten crops away a large part of the frame; check the result.")
@@ -149,40 +157,64 @@ def build_crop(plan, prelude, jsx_literal):
     return prelude + JSX_CROP_HELPERS + f"""
 var FLUE_CROP_RESULT = null;
 var FLUE_CROP_PLAN = {jsx_literal(plan)};
+var FLUE_CROP_GEOM = null;
+function GEOMETRY(doc, p) {{
+  /* Everything is worked out before the document is touched, so a refused crop changes nothing. */
+  var before = PXSIZE(doc), w = before[0], h = before[1];
+  var rotated = [w, h], region = [0, 0, w, h], shift = [0, 0];
+  var t = p.straighten * Math.PI / 180, cs = Math.cos(t), sn = Math.sin(t);
+  if (p.straighten) {{
+    var at = Math.abs(t);
+    rotated = [Math.round(w * Math.cos(at) + h * Math.sin(at)), Math.round(w * Math.sin(at) + h * Math.cos(at))];
+    shift = [(rotated[0] - w) / 2, (rotated[1] - h) / 2];
+    var s = INSCRIBED(w, h, p.straighten), rw = w * s, rh = h * s;
+    var rl = (rotated[0] - rw) / 2, rt = (rotated[1] - rh) / 2;
+    region = [rl, rt, rl + rw, rt + rh];
+  }}
+  var regionW = region[2] - region[0], regionH = region[3] - region[1];
+  var box = region;
+  if (p.box) {{
+    box = [region[0] + p.box[0] * regionW, region[1] + p.box[1] * regionH, region[0] + p.box[2] * regionW, region[1] + p.box[3] * regionH];
+  }} else if (p.ratio || p.zoom !== 1) {{
+    var b = CROPBOX(regionW, regionH, p.ratio, p.focus[0], p.focus[1], p.zoom);
+    box = [region[0] + b[0], region[1] + b[1], region[0] + b[2], region[1] + b[3]];
+  }}
+  var px = [Math.round(box[0]), Math.round(box[1]), Math.round(box[2]), Math.round(box[3])];
+  /* Map each protected area (fractions of the original picture) into the rotated canvas and require it inside the crop. */
+  var cut = [];
+  for (var i = 0; i < p.keep.length; i++) {{
+    var k = p.keep[i], xs = [], ys = [];
+    var corners = [[k[0], k[1]], [k[2], k[1]], [k[0], k[3]], [k[2], k[3]]];
+    for (var j = 0; j < 4; j++) {{
+      var dx = corners[j][0] * w - w / 2, dy = corners[j][1] * h - h / 2;
+      xs.push(w / 2 + dx * cs - dy * sn + shift[0]);
+      ys.push(h / 2 + dx * sn + dy * cs + shift[1]);
+    }}
+    var l = Math.min.apply(null, xs), tp = Math.min.apply(null, ys), r = Math.max.apply(null, xs), bt = Math.max.apply(null, ys);
+    if (l < px[0] - 0.5 || tp < px[1] - 0.5 || r > px[2] + 0.5 || bt > px[3] + 0.5) cut.push(i + 1);
+  }}
+  return {{before: before, px: px, cut: cut}};
+}}
 function FLUE_CROP() {{
-  var doc = app.activeDocument, p = FLUE_CROP_PLAN;
+  var doc = app.activeDocument, p = FLUE_CROP_PLAN, g = FLUE_CROP_GEOM;
   var oldUnits = app.preferences.rulerUnits;
   app.preferences.rulerUnits = Units.PIXELS;
   try {{
-    var before = PXSIZE(doc), w = before[0], h = before[1];
-    var region = [0, 0, w, h];
-    if (p.straighten) {{
-      doc.rotateCanvas(p.straighten);
-      var rotated = PXSIZE(doc), s = INSCRIBED(w, h, p.straighten);
-      var rw = w * s, rh = h * s;
-      var rl = (rotated[0] - rw) / 2, rt = (rotated[1] - rh) / 2;
-      region = [rl, rt, rl + rw, rt + rh];
-    }}
-    var box = region;
-    var regionW = region[2] - region[0], regionH = region[3] - region[1];
-    if (p.box) {{
-      box = [region[0] + p.box[0] * regionW, region[1] + p.box[1] * regionH, region[0] + p.box[2] * regionW, region[1] + p.box[3] * regionH];
-    }} else if (p.ratio || p.zoom !== 1) {{
-      var b = CROPBOX(regionW, regionH, p.ratio, p.focus[0], p.focus[1], p.zoom);
-      box = [region[0] + b[0], region[1] + b[1], region[0] + b[2], region[1] + b[3]];
-    }}
-    var px = [Math.round(box[0]), Math.round(box[1]), Math.round(box[2]), Math.round(box[3])];
-    doc.crop(px);
-    FLUE_CROP_RESULT = {{before: before, after: PXSIZE(doc), box: px, straightened: p.straighten}};
+    if (p.straighten) doc.rotateCanvas(p.straighten);
+    doc.crop(g.px);
+    FLUE_CROP_RESULT = {{before: g.before, after: PXSIZE(doc), box: g.px, straightened: p.straighten}};
   }} finally {{
     app.preferences.rulerUnits = oldUnits;
   }}
 }}
 RUN(function () {{
   var doc = NEEDDOC();
+  FLUE_CROP_GEOM = GEOMETRY(doc, FLUE_CROP_PLAN);
+  if (FLUE_CROP_GEOM.cut.length)
+    FAIL("CROP_CUTS_SUBJECT", "This crop would cut into protected area(s) " + FLUE_CROP_GEOM.cut.join(", ") + " (--keep). Nothing was changed. Use a wider --ratio, a different --focus, a smaller --zoom or --straighten, or do not crop.");
   doc.suspendHistory("Flue: crop", "FLUE_CROP()");
   var r = FLUE_CROP_RESULT;
-  return {{ok: true, before: r.before, after: r.after, box: r.box, straightened: r.straightened}};
+  return {{ok: true, before: r.before, after: r.after, box: r.box, straightened: r.straightened, kept: FLUE_CROP_PLAN.keep.length}};
 }});
 """
 
