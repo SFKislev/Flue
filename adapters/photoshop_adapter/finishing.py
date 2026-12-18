@@ -98,8 +98,9 @@ def grade_plan(warmth, tint, shadows, midtones, highlights):
             vals = []
         if len(vals) != 3 or any(abs(v) > GRADE_LIMIT for v in vals):
             raise ValueError(f"--{name} must be three numbers from -{GRADE_LIMIT} to {GRADE_LIMIT}: red,green,blue.")
-        # --shadows R,G,B: positive red / green / blue. Color Balance stores cyan-red, magenta-green, yellow-blue.
-        return [vals[0], -vals[1], vals[2]]
+        # --shadows R,G,B: positive red / green / blue. Color Balance's cyan-red, magenta-green and yellow-blue sliders
+        # are positive toward red, green and blue, so the values pass straight through. (Positive --tint is magenta.)
+        return [vals[0], vals[1], vals[2]]
 
     for label, value in (("warmth", warmth), ("tint", tint)):
         if abs(value) > GRADE_LIMIT:
@@ -272,7 +273,7 @@ def build_grade(grade, replace, prelude, jsx_literal):
 var FLUE_GRADE_REMOVED = 0;
 function FLUE_GRADE() {{
   var doc = app.activeDocument;
-  FLUE_GRADE_REMOVED = {jsx_literal(bool(replace))} ? REMOVE_FLUE(doc, {jsx_literal(list(adj.GRADE_NAMES))}) : 0;
+  FLUE_GRADE_REMOVED = REMOVE_FLUE(doc, {jsx_literal(list(adj.GRADE_NAMES) if replace else [adj.LAYER_SHARPEN])});
   if (doc.layers.length) doc.activeLayer = doc.layers[0];
   ADJ_COLORBALANCE({jsx_literal(grade["shadows"])}, {jsx_literal(grade["midtones"])}, {jsx_literal(grade["highlights"])}, {jsx_literal(adj.LAYER_GRADE)});
 }}
@@ -303,7 +304,7 @@ function SELECT_REGIONS(doc, regions, featherFraction) {{
 }}
 function FLUE_MASKED() {{
   var doc = app.activeDocument, p = FLUE_MASKED_PLAN;
-  FLUE_MASKED_REMOVED = {jsx_literal(bool(replace))} ? REMOVE_FLUE(doc, {jsx_literal(list(names))}) : 0;
+  FLUE_MASKED_REMOVED = REMOVE_FLUE(doc, {jsx_literal(list(names) if replace else [adj.LAYER_SHARPEN])});
   if (doc.layers.length) doc.activeLayer = doc.layers[0];
   doc.selection.deselect();
   {layer_call}
