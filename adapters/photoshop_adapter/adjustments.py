@@ -223,7 +223,7 @@ def build_adjust(layer_plan, replace, jsx_literal, prelude):
 var FLUE_RESULT = null;
 function FLUE_ADJUST() {{
   var doc = app.activeDocument;
-  var removed = {jsx_literal(bool(replace))} ? REMOVE_FLUE(doc, {jsx_literal(list(ADJUST_NAMES))}) : 0;
+  var removed = REMOVE_FLUE(doc, {jsx_literal(list(ADJUST_NAMES) if replace else [LAYER_SHARPEN])});
   if (doc.layers.length) doc.activeLayer = doc.layers[0];
   {body}
   FLUE_RESULT = {{removed: removed, layers: {jsx_literal(names)}}};
