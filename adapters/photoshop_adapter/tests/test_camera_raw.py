@@ -330,7 +330,7 @@ class ShellTest(unittest.TestCase):
 
     def test_adjust_stack_and_clear_flags(self):
         self.cli("adjust", "Exposure2012=0.3", "--stack")
-        self.assertIn("var removed = false ?", self.log.read_text())
+        self.assertIn("var removed = REMOVE_FLUE(doc, [\"Flue Sharpen\"]);", self.log.read_text())   # --stack keeps earlier layers, drops only the stale sharpen
         code, out, _ = self.cli("adjust", "--clear", result={"ok": True, "removed": 1})
         self.assertEqual((code, out["removed"]), (0, 1))
         self.assertIn("Flue: remove adjustments", self.log.read_text())
@@ -363,7 +363,7 @@ class ShellTest(unittest.TestCase):
         self.assertEqual(out["grade"]["midtones"], [6, 3, -6])
         self.assertIn("ADJ_COLORBALANCE([0, 0, 0], [6, 3, -6], [0, 0, 0]", self.log.read_text())
         self.cli("grade", "--warmth", "5", "--stack")
-        self.assertIn("false ? REMOVE_FLUE", self.log.read_text())
+        self.assertIn("FLUE_GRADE_REMOVED = REMOVE_FLUE(doc, [\"Flue Sharpen\"]);", self.log.read_text())   # --stack drops only the stale sharpen
         for bad in (["grade"], ["grade", "--warmth", "400"], ["grade", "--shadows", "1,2"], ["grade", "--shadows", "0,0,500"]):
             code, _, err = self.cli(*bad)
             self.assertEqual((code, err["code"]), (1, "BAD_INPUT"), bad)
@@ -518,6 +518,7 @@ def fin_inscribed(w, h, deg):
     return 1 / (math.cos(t) + math.sin(t) * max(w / h, h / w))
 
 
+@unittest.skipIf(NODE is None, "node is required to execute the generated ExtendScript")
 class FinishingTest(unittest.TestCase):
     """crop / grade / sharpen scripts against the fake Photoshop. Descriptor keys for Color Balance and Stamp Visible are
     from memory and unverified on a live Photoshop; these tests prove the logic, not that Photoshop accepts them."""
@@ -602,7 +603,9 @@ class FinishingTest(unittest.TestCase):
         g = fin.grade_plan(20, -10, "0,0,8", None, "5,-4,0")
         self.assertEqual(g["shadows"], [0, 0, 8])
         self.assertEqual(g["midtones"], [6, 3, -6])
-        self.assertEqual(g["highlights"], [5, 4, 0])       # green +/- is stored as magenta-green, so the sign flips
+        self.assertEqual(g["highlights"], [5, -4, 0])      # positive green is the green end of magenta-green
+        self.assertEqual(fin.grade_plan(0, 0, None, "0,3,0", None)["midtones"], [0, 3, 0])     # green ...
+        self.assertEqual(fin.grade_plan(0, 10, None, None, None)["midtones"], [0, -3, 0])     # ... and positive tint (magenta) are opposite
         self.assertEqual(fin.grade_plan(100, 0, None, None, None)["midtones"], [30, 0, -30])
         with self.assertRaises(ValueError):
             fin.grade_plan(0, 0, None, None, None)
