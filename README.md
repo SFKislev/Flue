@@ -77,7 +77,6 @@ A single Flue installation supports, out of the box, many applications. Agents, 
 - OpenCode
 - OpenClaw
 - Hermes
-- Gemini CLI
 - Antigravity CLI
 - Qwen CLI
 - Cline
