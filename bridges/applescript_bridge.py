@@ -43,8 +43,8 @@ def run_bridge(*, app_name, script_name="ExtendScript", recovery_hint=None, exec
             # `do shell script "cat <path>"` returns the file contents as an
             # AppleScript string, which is then passed directly to the execute
             # command. This avoids having to escape the JSX code inside AppleScript.
-            content_expr = f'(do shell script "cat {shlex.quote(tmp_path)}")'
-            exec_line = execute_line.format(content=content_expr) if execute_line else f"do javascript {content_expr}"
+            content_expr = f'(do shell script "cat {shlex.quote(tmp_path)}" without altering line endings)'
+            exec_line = execute_line.replace("{content}", content_expr) if execute_line else f"do javascript {content_expr}"
             apple_script = (
                 f'tell application "{app_name}"\n'
                 f'    {exec_line}\n'
