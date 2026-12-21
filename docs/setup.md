@@ -13,7 +13,8 @@ flue setup
 
 The package installs the bridge code, adapter assets, and modular
 agent-facing instructions. On Windows, it also installs `pywin32` for
-COM-backed adapters.
+COM-backed adapters. Figma also needs the desktop plugin imported once; see
+the Figma adapter notes after setup.
 
 By default, setup detects local harnesses and registers Flue with all of
 them. It also installs a local Flue docs bundle into each detected harness

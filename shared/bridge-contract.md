@@ -9,6 +9,7 @@ All bridge scripts:
 - connect to a running app by default
 - launch only when `--allow-launch` is passed
 - authenticate local HTTP eval endpoints with an unguessable per-session token that the shell bridge reads automatically from a user-scoped session file
+- keep plugin bridges on loopback; Figma uses the polling daemon instead of an in-app listening socket
 
 The agent-facing skill bundle under `~/.<agent>/skills/flue/`, contains documentation only. Use `flue where` to find the installed package root, then run bridges from there.
 

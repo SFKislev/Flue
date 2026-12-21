@@ -8,7 +8,8 @@ agent shell -> figma_bridge.py -> local daemon (127.0.0.1) <- polled by -> "Flue
 
 Figma plugins cannot open a listening socket, so this adapter inverts the usual Flue direction. The plugin window
 long-polls a tiny loopback daemon (started automatically by the first CLI call), receives a job, runs it in Figma and
-posts the result back. The agent never sees any of that: it runs a command and reads JSON.
+posts the result back. The agent never sees any of that: it runs a command and reads JSON. Keep the Flue Bridge plugin
+window open for the whole session.
 
 ## Install (once)
 

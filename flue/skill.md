@@ -15,6 +15,7 @@ adapters/after_effects/APP.md
 adapters/audition/APP.md
 adapters/blender/APP.md
 adapters/excel/APP.md
+adapters/figma/APP.md
 adapters/houdini/APP.md
 adapters/illustrator/APP.md
 adapters/indesign/APP.md
