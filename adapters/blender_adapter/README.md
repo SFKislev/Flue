@@ -22,7 +22,16 @@ Shell
 powershell -ExecutionPolicy Bypass -File adapters/blender_adapter/install_addon.ps1
 ```
 
-**macOS** — install manually inside Blender:
+**macOS / Linux** — from the workspace root:
+
+```bash
+bash adapters/blender_adapter/install_addon.sh
+```
+
+It copies the addon into every Blender version folder it finds (`~/Library/Application Support/Blender/<ver>/` on macOS,
+`~/.config/blender/<ver>/` or the Flatpak equivalent on Linux). Use `--version 4.2` for one version or `--dry-run` to preview.
+
+**Manually, on any OS** — install inside Blender:
 
 ```text
 Edit > Preferences > Add-ons > Install...

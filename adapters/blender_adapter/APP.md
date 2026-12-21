@@ -63,8 +63,14 @@ If the addon is missing, install it:
 powershell -ExecutionPolicy Bypass -File adapters/blender_adapter/install_addon.ps1
 ```
 
-On macOS, install `adapters/blender_adapter/addon/creative_adapter_bridge.py`
-through Blender's add-on installer, then enable `Creative Adapter Bridge`.
+On macOS and Linux:
+
+```bash
+bash adapters/blender_adapter/install_addon.sh
+```
+
+(`--version 4.2` limits it to one Blender version; `--dry-run` only prints the target folders.) Then enable
+`Creative Adapter Bridge` in Blender's add-ons list. Installing through Blender's add-on installer also works.
 
 Blender-specific notes:
 

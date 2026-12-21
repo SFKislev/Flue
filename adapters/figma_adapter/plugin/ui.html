@@ -38,6 +38,7 @@
     <div id="last" class="muted" style="min-height:16px"></div>
     <div class="row" style="margin-top:4px"><label><input id="ro" type="checkbox"> Read-only (block set / build / image / eval)</label></div>
     <div id="pairbox">
+      <div id="confirm" style="margin-bottom:4px"></div>
       <div class="muted" style="margin-bottom:4px">Waiting for your agent to approve. Or type a code from <code>figma_bridge.py pair --code</code>:</div>
       <div class="row"><input id="code" type="text" maxlength="7" placeholder="123-456" autocomplete="off"><button id="go">Pair</button></div>
     </div>
@@ -149,6 +150,7 @@ async function waitForApproval() {
     }
     const r = await fetch(`${base}/pair-status?client=${encodeURIComponent(cid)}`);
     const j = await r.json();
+    $('confirm').innerHTML = j.confirm ? `Confirmation code: <b style="font-size:16px;letter-spacing:2px">${String(j.confirm).replace(/\D/g, '')}</b> <span class="muted">(tell it to your agent)</span>` : '';
     if (j.state === 'approved' && j.token) { paired(j.token); return; }
     if (j.state === 'none') lastRequest = 0; // expired: ask again
     status('Waiting for agent…', 'wait', 'Tell your agent to connect to Figma.');

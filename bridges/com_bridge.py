@@ -3,10 +3,23 @@ import json
 import subprocess
 import sys
 import traceback
-import winreg
 
-import pythoncom
-import win32com.client
+try:
+    import winreg
+
+    import pythoncom
+    import win32com.client
+except ImportError as exc:  # not Windows, or pywin32 is missing
+    print(
+        json.dumps(
+            {
+                "ok": False,
+                "error": f"The COM bridge needs Windows and pywin32 ({exc}). On macOS use the AppleScript bridge; on Windows run `pip install pywin32`.",
+            }
+        ),
+        file=sys.stderr,
+    )
+    raise SystemExit(1)
 
 
 def read_code(args):
