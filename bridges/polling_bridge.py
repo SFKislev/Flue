@@ -42,7 +42,7 @@ from urllib.parse import parse_qs, urlparse
 if __package__ in (None, ""):  # run directly as the daemon entry point
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from bridges.local_http_bridge import default_session_file  # noqa: E402
+from bridges.local_http_bridge import LOCAL_OPENER, default_session_file  # noqa: E402
 
 PROTOCOL = 1
 DEFAULT_PORT = 47821
@@ -306,7 +306,7 @@ class Daemon:
                 client.busy_until = 0.0
                 client.last_seen = time.time()
             job = self.jobs.get(jid)
-            if job and job.state == "running":
+            if job and job.state == "running" and job.client_id == cid:
                 job.res = res
                 job.state = "done"
                 job.event.set()
@@ -322,6 +322,7 @@ class Daemon:
         finished = job.event.wait(timeout)
         with self.cond:
             self.jobs.pop(job.jid, None)
+            finished = finished or job.state == "done"  # may have completed between the wait timing out and taking the lock
             if not finished:
                 job.state = "abandoned"
                 raise BridgeError(
@@ -483,7 +484,12 @@ def make_handler(daemon):
                     job = body.get("job")
                     if not isinstance(job, dict) or not job.get("op"):
                         raise BridgeError(400, "BAD_REQUEST", "Missing job.op.")
-                    timeout = float(body.get("timeout") or 60)
+                    try:
+                        timeout = float(body.get("timeout") or 60)
+                    except (TypeError, ValueError):
+                        timeout = float("nan")
+                    if not 0 < timeout < 3600:
+                        raise BridgeError(400, "BAD_REQUEST", "timeout must be between 0 and 3600 seconds.")
                     done = daemon.submit(job, body.get("client"), timeout)
                     max_chars = body.get("maxChars", DEFAULT_MAX_CHARS)
                     shaped = shape_result(done.res, daemon.out, done.jid, max_chars, body.get("out"))
@@ -578,7 +584,7 @@ def http_json(method, url, body=None, token=None, timeout=30):
     data = json.dumps(body).encode("utf-8") if body is not None else None
     request = urllib.request.Request(url, data=data, headers=headers, method=method)
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
+        with LOCAL_OPENER.open(request, timeout=timeout) as response:
             status, raw = response.status, response.read()
     except urllib.error.HTTPError as exc:
         status, raw = exc.code, exc.read()
