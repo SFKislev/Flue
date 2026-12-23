@@ -63,3 +63,15 @@ include = [
   "adapters",
   "adapters.*"
 ]
+
+[tool.ruff.lint]
+# Keep Ruff focused on core correctness checks; modernization and style rules stay opt-in.
+select = ["E4", "E7", "E9", "F"]
+
+[tool.ruff.lint.per-file-ignores]
+# These samples run inside host apps that inject `app` into the execution namespace.
+"adapters/excel_adapter/examples/context.py" = ["F821"]
+"adapters/powerpoint_adapter/examples/context.py" = ["F821"]
+"adapters/word_adapter/examples/context.py" = ["F821"]
+# Blender requires bl_info before imports so it can discover the add-on metadata.
+"adapters/blender_adapter/addon/creative_adapter_bridge.py" = ["E402"]

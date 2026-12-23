@@ -97,7 +97,8 @@ class ExtendScriptTest(unittest.TestCase):
 
     def test_shot_resizes_a_duplicate_and_always_cleans_up(self):
         r, calls = run_node(cr.build_shot("/tmp/flue/x.jpg", 1000), bits="BitsPerChannelType.SIXTEEN")
-        self.assertEqual((r["ok"], r["w"], r["h"], r["path"]), (True, 1000, 667, "/tmp/flue/x.jpg"))
+        self.assertEqual((r["ok"], r["w"], r["h"]), (True, 1000, 667))
+        self.assertEqual(Path(r["path"]).resolve(), Path("/tmp/flue/x.jpg").resolve())
         self.assertEqual((calls[0]["name"], calls[0]["merged"]), ("duplicate", True))
         self.assertTrue(any(c["name"] == "resizeImage" and (c["w"], c["h"]) == (1000, 667) for c in calls))
         close = [c for c in calls if c["name"] == "close"][0]

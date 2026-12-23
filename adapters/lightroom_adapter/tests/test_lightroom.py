@@ -151,6 +151,7 @@ class LightroomAdapterTest(unittest.TestCase):
         if stdin:
             p.stdin.write(stdin)
             p.stdin.close()
+            p.stdin = None
         deadline = time.time() + 60
         while p.poll() is None and time.time() < deadline:
             self.poller.step()
@@ -275,7 +276,7 @@ class LightroomAdapterTest(unittest.TestCase):
         out = Path(self.tmp.name) / "shot.jpg"
         self.photo("U6").dev["Exposure2012"] = 1
         r = self.ok("shot", "U6", "--maxpx", "512", "-o", str(out))
-        self.assertEqual(r["path"], str(out))
+        self.assertEqual(r["path"], str(out.resolve()))
         self.assertEqual(out.read_bytes(), b"JPEGBYTES:1")
         self.assertEqual(dict(self.lr.last_thumb.items()), {"w": 512, "h": 512})
 
@@ -284,16 +285,16 @@ class LightroomAdapterTest(unittest.TestCase):
         r = self.ok("export", "U1", "--dir", str(d), "--format", "tiff")
         self.assertEqual(r["format"], "TIFF")
         self.assertEqual((r["bitdepth"], r["colorspace"]), (16, "AdobeRGB"))
-        self.assertEqual(r["files"], [str(d / "IMG_0001.tif")])
+        self.assertEqual(r["files"], [str((d / "IMG_0001.tif").resolve())])
         r = self.ok("export", "U1", "--dir", str(d), "--format", "jpeg", "--maxpx", "2048", "--quality", "80")
-        self.assertEqual(r["files"], [str(d / "IMG_0001.jpg")])  # only the new file is reported
+        self.assertEqual(r["files"], [str((d / "IMG_0001.jpg").resolve())])  # only the new file is reported
         settings = dict(self.lr.exports[len(self.lr.exports)].items())
         self.assertEqual((settings["LR_jpeg_quality"], settings["LR_size_maxWidth"], settings["LR_export_colorSpace"]), (0.8, 2048, "sRGB"))
         f = Path(self.tmp.name) / "edited.tif"
         f.write_bytes(b"x")
         r = self.ok("import", str(f), "--collection", "From Photoshop")
         self.assertEqual(len(r["added"]), 1)
-        self.assertEqual(self.lr.added[len(self.lr.added)], str(f))
+        self.assertEqual(self.lr.added[len(self.lr.added)], str(f.resolve()))
         code, _, err = self.call("import", str(Path(self.tmp.name) / "missing.tif"))
         self.assertEqual(err["code"], "BAD_INPUT")
 

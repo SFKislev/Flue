@@ -50,12 +50,12 @@ def parse_pair(text, name):
 
 def parse_box(text):
     try:
-        l, t, r, b = (float(v) for v in str(text).split(","))
+        left, top, right, bottom = (float(v) for v in str(text).split(","))
     except ValueError:
         raise ValueError("--box must be four fractions: left,top,right,bottom, e.g. 0.1,0.05,0.9,0.95.") from None
-    if not (0 <= l < r <= 1 and 0 <= t < b <= 1):
+    if not (0 <= left < right <= 1 and 0 <= top < bottom <= 1):
         raise ValueError("--box needs 0 <= left < right <= 1 and 0 <= top < bottom <= 1.")
-    return (l, t, r, b)
+    return (left, top, right, bottom)
 
 
 def parse_keep(texts):
